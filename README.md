@@ -14,7 +14,7 @@ A curated resource depot for NOVA engineering work. This repository collects sou
 | VoxelOps Studio | Full-stack 3D DevOps interface prototype | [HTML prototype](./voxelops_studio_full_stack_3d_devops_ui.html) |
 | FOX Runtime | Runtime source snapshot | [fox-runtime.zip](./fox-runtime.zip) |
 | Flint | Runtime MVP source snapshot | [flint-runtime-mvp.zip](./flint-runtime-mvp.zip) |
-| Pulse | Modular editor/runtime source snapshots | [Pulse archives](./) |
+| Pulse | Modular editor/runtime source snapshots, including frame runtime | [Pulse archives](./) |
 | Nightjar | Live-build helper | [build-nightjar.sh](./build-nightjar.sh) |
 | Emberdeck | Cluster add-on helper | [emberdeck-addons.sh](./emberdeck-addons.sh) |
 | iBox | VM / image tooling snapshot | [iBox.zip](./iBox.zip) |
