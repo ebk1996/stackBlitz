@@ -9,15 +9,25 @@ A curated resource depot for NOVA engineering work. This repository collects sou
 | Resource | Purpose | Source |
 |---|---|---|
 | KubeOps bundle | Kubernetes and infrastructure UI/source material | [KubeOps-main.zip](./KubeOps-main.zip) |
-| BlockGrid 3D builder | Visual voxel / block-grid website builder | [HTML prototype](./blockgrid_3d_voxel_website_builder.html) |
+| BlockGrid 3D | Visual voxel/block-grid website builder prototype | [HTML prototype](./blockgrid_3d_voxel_website_builder.html) |
 | CubeCrafted | Tactical craftsmanship builder prototype | [HTML prototype](./cubecrafted_tactical_craftsmanship_edition.html) |
 | VoxelOps Studio | Full-stack 3D DevOps interface prototype | [HTML prototype](./voxelops_studio_full_stack_3d_devops_ui.html) |
+| GridCraft | CSS Grid layout builder prototype | [KubeOps source](https://github.com/ebk1996/KubeOps/blob/main/gridcraft_blueprint_layout_systems_edition.html) |
+| StackWeb | Elevation/z-index web builder | [Fleet tool](https://fleet.novacode.win/stackweb/) · [KubeOps source bundle](https://github.com/ebk1996/KubeOps/blob/main/voxel-web-builders-suite.zip) |
+| DOMBlocks | Semantic HTML5 AST inspector | [Fleet tool](https://fleet.novacode.win/domblocks/) · [KubeOps source bundle](https://github.com/ebk1996/KubeOps/blob/main/voxel-web-builders-suite.zip) |
 | FOX Runtime | Runtime source snapshot | [fox-runtime.zip](./fox-runtime.zip) |
 | Flint | Runtime MVP source snapshot | [flint-runtime-mvp.zip](./flint-runtime-mvp.zip) |
-| Pulse | Modular editor/runtime source snapshots, including frame runtime | [Pulse archives](./) |
+| Pulse Boot | Lazy hydration bootstrap | [pulse-boot.zip](./pulse-boot.zip) |
+| Pulse DOM | Reactive DOM primitives | [pulse-dom.zip](./pulse-dom.zip) |
+| Pulse Frame | Streamed HTML shell and RPC prototype | [pulse-frame.zip](./pulse-frame.zip) |
+| Pulse Editor Engine | Text buffer and editor primitives | [pulse-editor-engine.zip](./pulse-editor-engine.zip) |
+| Pulse Plugin Host | Capability-mediated plugin host prototype | [pulse-editor-plugin-host.zip](./pulse-editor-plugin-host.zip) |
+| Pulse Workspace Daemon | Workspace session and diagnostics prototype | [pulse-editor-workspace-daemon.zip](./pulse-editor-workspace-daemon.zip) |
+| PulseForge LLM | LoRA training and evaluation snapshots | [pulse-forge-llm.zip](./pulse-forge-llm.zip) · [duplicate snapshots](./) |
+| Pulse docs | Setup and usage snapshots | [pulse-docs.zip](./pulse-docs.zip) · [pulse-editor-docs.zip](./pulse-editor-docs.zip) |
 | Nightjar | Live-build helper | [build-nightjar.sh](./build-nightjar.sh) |
 | Emberdeck | Cluster add-on helper | [emberdeck-addons.sh](./emberdeck-addons.sh) |
-| iBox | VM / image tooling snapshot | [iBox.zip](./iBox.zip) |
+| iBox | VM/image tooling snapshot | [iBox.zip](./iBox.zip) |
 | NOVA bundle | Consolidated NOVA source/resource snapshot | [nova-bundle.zip](./nova-bundle.zip) |
 | NOVA Pulse cluster | Cluster-related source snapshot | [nova-pulse-cluster.zip](./nova-pulse-cluster.zip) |
 | NOVA web master | Web workspace snapshot | [novacode.win-master.zip](./novacode.win-master.zip) |
