@@ -9,6 +9,9 @@ A curated resource depot for NOVA engineering work. This repository collects sou
 | Resource | Purpose | Source |
 |---|---|---|
 | KubeOps bundle | Kubernetes and infrastructure UI/source material | [KubeOps-main.zip](./KubeOps-main.zip) |
+| Orbit Agentic Studio | Browser-based editor, live preview, terminal and local/edge AI integration | [Orbit source repository](https://github.com/ebk1996/nova-fleet-orbit) · [Cloudflare Pages preview](https://orbit-dcx.pages.dev/) |
+| ChatBee AI | AI chat/voice application source and separate Cloudflare static frontend build | [Application source](https://github.com/ebk1996/chatbee_ai) · [Frontend build](https://github.com/ebk1996/chat-gpt-enhanced-main-build) |
+
 | BlockGrid 3D | Visual voxel/block-grid website builder prototype | [HTML prototype](./blockgrid_3d_voxel_website_builder.html) |
 | CubeCrafted | Tactical craftsmanship builder prototype | [HTML prototype](./cubecrafted_tactical_craftsmanship_edition.html) |
 | VoxelOps Studio | Full-stack 3D DevOps interface prototype | [HTML prototype](./voxelops_studio_full_stack_3d_devops_ui.html) |
@@ -42,6 +45,13 @@ A curated resource depot for NOVA engineering work. This repository collects sou
 4. Add a reproducible build, tests, security checks, and release workflow in the owning repository.
 5. Link to a published release or verified live product only after it exists. A ZIP is not, by itself, an installer or validated release.
 6. Keep Fleet catalog status aligned with the actual state: prototype, source available, buildable, release published, or installation verified.
+
+## NOVA companion platform integrations
+
+- [Orbit Studio setup and source](https://github.com/ebk1996/nova-fleet-orbit) — the browser workspace is a companion to the original NOVA Orbit app; its configured Edge Worker source is tracked separately.
+- [KubeOps setup guide](https://github.com/ebk1996/KubeOps/blob/main/README.md) — the visual builder collection and its five integrated Fleet tools.
+- [ChatBee application source](https://github.com/ebk1996/chatbee_ai) and [Cloudflare frontend build](https://github.com/ebk1996/chat-gpt-enhanced-main-build) — keep the static frontend distinct from its Express API/backend.
+- [NOVA integration map](https://github.com/ebk1996/nova-fleet/blob/main/docs/PLATFORM_CLONE_INTEGRATION.md) — canonical product-to-repository links and integration boundaries.
 
 ## Working with StackBlitz
 
