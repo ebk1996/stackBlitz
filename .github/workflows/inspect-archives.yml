@@ -1,10 +1,10 @@
 name: Inspect resource archives
 on:
   pull_request:
-    paths: ["*.zip", ".github/workflows/inspect-archives.yml"]
+    paths: ["*.zip", "README.md", ".github/workflows/inspect-archives.yml"]
   push:
     branches: [main]
-    paths: ["*.zip", ".github/workflows/inspect-archives.yml"]
+    paths: ["*.zip", "README.md", ".github/workflows/inspect-archives.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,14 +13,34 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Inventory archives without executing contents
+      - name: Validate README local links
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          readme = Path("README.md").read_text(encoding="utf-8")
+          broken = []
+          for target in re.findall(r"\]\(([^)]+)\)", readme):
+              if target.startswith(("https://", "http://", "mailto:", "#")):
+                  continue
+              local = target.split("#", 1)[0].split("?", 1)[0] or "."
+              if not (Path("README.md").parent / local).exists():
+                  broken.append(target)
+          if broken:
+              raise SystemExit("Broken local README links: " + ", ".join(broken))
+          print("README local links verified.")
+          PY
+      - name: Inventory archives and calculate SHA-256 without executing contents
         run: |
           python3 - <<'PY'
           from pathlib import Path
           from zipfile import ZipFile, BadZipFile
-          import json
+          import hashlib, json
           report = []
+          sums = []
           for archive in sorted(Path(".").glob("*.zip")):
+              digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+              sums.append(f"{digest}  {archive.name}")
               try:
                   with ZipFile(archive) as zf:
                       entries = []
@@ -28,16 +48,19 @@ jobs:
                           name = item.filename.replace(chr(92), "/")
                           safe = not name.startswith("/") and ".." not in Path(name).parts
                           entries.append({"path": name, "size": item.file_size, "safe": safe})
-                      report.append({"archive": archive.name, "entries": len(entries), "safe": all(x["safe"] for x in entries), "members": entries})
+                      report.append({"archive": archive.name, "sha256": digest, "entries": len(entries), "safe": all(x["safe"] for x in entries), "members": entries})
               except BadZipFile:
-                  report.append({"archive": archive.name, "error": "invalid ZIP"})
+                  report.append({"archive": archive.name, "sha256": digest, "error": "invalid ZIP"})
           Path("archive-inventory.json").write_text(json.dumps(report, indent=2) + chr(10))
+          Path("SHA256SUMS").write_text("\n".join(sums) + "\n")
           print(json.dumps(report, indent=2))
           if any("error" in x or not x.get("safe", False) for x in report):
               raise SystemExit("Archive inventory failed")
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: resource-archive-inventory
-          path: archive-inventory.json
+          name: resource-archive-inventory-and-checksums
+          path: |
+            archive-inventory.json
+            SHA256SUMS
           if-no-files-found: error
