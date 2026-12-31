@@ -1,0 +1,43 @@
+name: Inspect resource archives
+on:
+  pull_request:
+    paths: ["*.zip", ".github/workflows/inspect-archives.yml"]
+  push:
+    branches: [main]
+    paths: ["*.zip", ".github/workflows/inspect-archives.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inventory archives without executing contents
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile, BadZipFile
+          import json
+          report = []
+          for archive in sorted(Path(".").glob("*.zip")):
+              try:
+                  with ZipFile(archive) as zf:
+                      entries = []
+                      for item in zf.infolist():
+                          name = item.filename.replace("\\\\", "/")
+                          safe = not name.startswith("/") and ".." not in Path(name).parts
+                          entries.append({"path": name, "size": item.file_size, "safe": safe})
+                      report.append({"archive": archive.name, "entries": len(entries), "safe": all(x["safe"] for x in entries), "members": entries})
+              except BadZipFile:
+                  report.append({"archive": archive.name, "error": "invalid ZIP"})
+          Path("archive-inventory.json").write_text(json.dumps(report, indent=2) + "\\n")
+          print(json.dumps(report, indent=2))
+          if any("error" in x or not x.get("safe", False) for x in report):
+              raise SystemExit("Archive inventory failed")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: resource-archive-inventory
+          path: archive-inventory.json
+          if-no-files-found: error
