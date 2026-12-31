@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CubeCrafted — Tactile 3D Site Studio</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    html,body{margin:0;height:100%;overflow:hidden;background:#110e0b;color:#f5efe6;font-family:system-ui,sans-serif;user-select:none}
+    .panel{background:rgba(28,22,17,.88);backdrop-filter:blur(10px);border:1px solid rgba(217,119,6,.35)}
+    canvas{display:block;width:100%;height:100%;touch-action:none}
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <header class="fixed top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+    <div class="panel pointer-events-auto rounded-xl px-3.5 py-2 flex items-center gap-3">
+      <span class="font-mono font-bold text-amber-400">CUBECRAFTED</span>
+      <span class="text-xs text-amber-200/75 hidden sm:inline">Tactile voxel wireframing for indie makers</span>
+    </div>
+    <div class="panel pointer-events-auto rounded-xl p-1.5 flex items-center gap-1.5 text-xs font-mono">
+      <button id="preset-saas" class="px-2.5 py-1.5 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-200">SaaS Kit</button>
+      <button id="undo" class="px-2.5 py-1.5 rounded-lg bg-stone-900 border border-stone-700">Undo</button>
+      <button id="clear" class="px-2.5 py-1.5 rounded-lg bg-rose-500/20 border border-rose-400/40 text-rose-200">Clear</button>
+      <button id="export-btn" class="px-3 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-200">Export HTML</button>
+    </div>
+  </header>
+
+  <div class="fixed bottom-20 right-3 z-20 panel rounded-xl p-2.5 w-72 space-y-2">
+    <div class="flex items-center justify-between text-[11px] font-mono text-amber-300">
+      <span id="sel-coord">Select a cube</span>
+      <select id="tone-select" class="bg-stone-950 border border-stone-700 rounded px-1.5 py-0.5 text-stone-200">
+        <option value="warm">Warm Craft</option>
+        <option value="slate">Studio Slate</option>
+      </select>
+    </div>
+    <div class="flex gap-1.5">
+      <input id="note-input" type="text" placeholder="Block headline..." class="flex-1 bg-stone-950 border border-stone-700 rounded-lg px-2 py-1 text-xs" />
+      <button id="save-note" class="px-2.5 py-1 rounded-lg bg-amber-500/25 border border-amber-400/40 text-xs font-mono">Save</button>
+    </div>
+  </div>
+
+  <nav id="hotbar" class="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 panel rounded-2xl p-1.5 flex gap-1.5 font-mono text-xs"></nav>
+
+  <div id="modal" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/75 p-4">
+    <div class="panel rounded-2xl w-full max-w-3xl max-h-[82vh] flex flex-col overflow-hidden">
+      <div class="px-4 py-3 border-b border-stone-700 flex items-center justify-between">
+        <span class="font-mono text-sm text-amber-300">CubeCrafted Export</span>
+        <div class="flex gap-2">
+          <button id="dl" class="px-3 py-1 rounded-lg bg-amber-500/25 border border-amber-400/40 text-xs font-mono">Download index.html</button>
+          <button id="close-modal" class="px-3 py-1 rounded-lg bg-stone-800 text-xs font-mono">Close</button>
+        </div>
+      </div>
+      <pre id="code-out" class="p-4 overflow-auto text-xs font-mono text-amber-100 bg-stone-950 flex-1"></pre>
+    </div>
+  </div>
+
+  <script>
+    (function(){
+      const TYPES = [
+        { id:'nav', k:'1', label:'NAV', color:0xf59e0b, title:'CubeCrafted' },
+        { id:'hero', k:'2', label:'HERO', color:0xfbbf24, title:'Crafted in 3D' },
+        { id:'card', k:'3', label:'CARD', color:0xd97706, title:'Maker Block' },
+        { id:'cta', k:'4', label:'CTA', color:0x10b981, title:'Start Building' },
+        { id:'footer', k:'5', label:'FOOT', color:0x78716c, title:'© 2026 CubeCrafted' }
+      ];
+      const MAP = Object.fromEntries(TYPES.map(t=>[t.id,t]));
+      const blocks = new Map(), undo = [];
+      let activeType='hero', erase=false, selected=null, hovered=null, tone='warm';
+      const key=(x,y,z)=>`${x},${y},${z}`;
+
+      const canvas = document.getElementById('c');
+      const renderer = new THREE.WebGLRenderer({canvas,antialias:true});
+      renderer.setSize(innerWidth,innerHeight); renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+      const scene = new THREE.Scene(); scene.background = new THREE.Color(0x110e0b);
+      const camera = new THREE.PerspectiveCamera(50,innerWidth/innerHeight,0.1,150);
+      scene.add(new THREE.HemisphereLight(0xfde68a,0x1c1917,1));
+      const dl = new THREE.DirectionalLight(0xfffbeb,0.9); dl.position.set(10,18,12); scene.add(dl);
+      const grid = new THREE.GridHelper(20,20,0xd97706,0x292524); grid.position.y=-0.5; scene.add(grid);
+      const floor = new THREE.Mesh(new THREE.PlaneGeometry(20,20).rotateX(-Math.PI/2), new THREE.MeshStandardMaterial({color:0x17120e,transparent:true,opacity:0.7}));
+      floor.position.y=-0.505; floor.userData.floor=true; scene.add(floor);
+      const group = new THREE.Group(); scene.add(group);
+      const ghost = new THREE.Mesh(new THREE.BoxGeometry(1.02,1.02,1.02),new THREE.MeshBasicMaterial({color:0xf59e0b,transparent:true,opacity:0.35})); ghost.visible=false; scene.add(ghost);
+
+      const sph = new THREE.Spherical(12,1.05,0.6), target = new THREE.Vector3(0,1,0);
+      const syncCam = ()=>{ camera.position.setFromSpherical(sph).add(target); camera.lookAt(target); };
+      syncCam();
+
+      function snap(){ undo.push(Array.from(blocks.values()).map(b=>({...b}))); if(undo.length>30)undo.shift(); }
+      function rebuild(){
+        while(group.children.length)group.remove(group.children[0]);
+        blocks.forEach(b=>{
+          const m = new THREE.Mesh(new THREE.BoxGeometry(0.96,0.96,0.96),new THREE.MeshStandardMaterial({color:MAP[b.type].color,roughness:0.7}));
+          m.position.set(b.x,b.y,b.z); m.userData.coord={x:b.x,y:b.y,z:b.z}; group.add(m);
+        });
+      }
+      function seed(){
+        blocks.clear();
+        [[-1,1,-1,'nav','CubeCrafted'],[1,1,-1,'cta','Join Beta'],[0,2,0,'hero','Indie Pages in 3D'],[-2,1,1,'card','Speed'],[0,1,1,'card','Craft'],[2,1,1,'card','Export'],[0,0,2,'footer','© 2026 CubeCrafted']].forEach(([x,y,z,type,note])=>blocks.set(key(x,y,z),{x,y,z,type,note}));
+        rebuild();
+      }
+      seed();
+
+      const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(-9,-9);
+      let drag=false, moved=false, last={x:0,y:0};
+      canvas.addEventListener('pointermove',e=>{
+        const r=canvas.getBoundingClientRect(); ndc.x=((e.clientX-r.left)/r.width)*2-1; ndc.y=-((e.clientY-r.top)/r.height)*2+1;
+        if(drag){
+          const dx=e.clientX-last.x, dy=e.clientY-last.y; if(Math.hypot(dx,dy)>4)moved=true;
+          sph.theta-=dx*0.008; sph.phi=Math.max(0.2,Math.min(1.52,sph.phi-dy*0.008)); syncCam(); last={x:e.clientX,y:e.clientY}; return;
+        }
+        ray.setFromCamera(ndc,camera);
+        const hits=ray.intersectObjects([...group.children,floor],false);
+        if(!hits.length){hovered=null;ghost.visible=false;return;}
+        const h=hits[0];
+        if(h.object.userData.floor){const x=Math.round(h.point.x),z=Math.round(h.point.z);hovered={hit:null,place:{x,y:0,z}};ghost.visible=!erase;ghost.position.set(x,0,z);}
+        else{const c=h.object.userData.coord,n=h.face.normal;hovered={hit:c,place:{x:c.x+Math.round(n.x),y:c.y+Math.round(n.y),z:c.z+Math.round(n.z)}};ghost.visible=!erase;ghost.position.set(hovered.place.x,hovered.place.y,hovered.place.z);}
+      });
+      canvas.addEventListener('pointerdown',e=>{drag=true;moved=false;last={x:e.clientX,y:e.clientY};});
+      window.addEventListener('pointerup',e=>{
+        if(drag&&!moved&&e.target===canvas&&hovered){
+          if(e.button===2||e.altKey||erase){if(hovered.hit){snap();blocks.delete(key(hovered.hit.x,hovered.hit.y,hovered.hit.z));rebuild();}}
+          else{
+            const p=hovered.place; if(p&&!blocks.has(key(p.x,p.y,p.z))){snap();blocks.set(key(p.x,p.y,p.z),{x:p.x,y:p.y,z:p.z,type:activeType,note:MAP[activeType].title});selected={x:p.x,y:p.y,z:p.z};document.getElementById('sel-coord').textContent=`(${p.x},${p.y},${p.z})`;rebuild();}
+          }
+        }
+        drag=false;
+      });
+      canvas.addEventListener('contextmenu',e=>e.preventDefault());
+      canvas.addEventListener('wheel',e=>{e.preventDefault();sph.radius=Math.max(5,Math.min(26,sph.radius+e.deltaY*0.01));syncCam();},{passive:false});
+
+      const hb=document.getElementById('hotbar');
+      TYPES.forEach(t=>{
+        const b=document.createElement('button'); b.textContent=`${t.k}:${t.label}`; b.className='px-3 py-2 rounded-xl bg-stone-900 border border-stone-700 hover:border-amber-400';
+        b.onclick=()=>{erase=false;activeType=t.id;}; hb.appendChild(b);
+      });
+      const eb=document.createElement('button'); eb.textContent='X:ERASE'; eb.className='px-3 py-2 rounded-xl bg-rose-950 border border-rose-700 text-rose-200'; eb.onclick=()=>erase=!erase; hb.appendChild(eb);
+
+      function compile(){
+        const bg = tone==='warm'?'#14100c':'#0b111a', cardBg = tone==='warm'?'#231b14':'#131c2b';
+        const rows = Array.from(blocks.values()).sort((a,b)=>a.z-b.z||a.x-b.x).map(b=>`<div style="background:${cardBg};padding:1rem;border-radius:12px;border:1px solid rgba(245,158,11,.35);transform:translateY(${-b.y*4}px)"><strong>${b.note||MAP[b.type].title}</strong></div>`).join('\n');
+        return `<!doctype html><html><body style="background:${bg};color:#f5efe6;font-family:system-ui;padding:2rem"><main style="max-width:920px;margin:0 auto;display:grid;gap:1rem">${rows}</main></body></html>`;
+      }
+
+      document.getElementById('save-note').onclick=()=>{if(!selected)return;const b=blocks.get(key(selected.x,selected.y,selected.z));if(b){snap();b.note=document.getElementById('note-input').value;}};
+      document.getElementById('tone-select').onchange=e=>tone=e.target.value;
+      document.getElementById('preset-saas').onclick=()=>{snap();seed();};
+      document.getElementById('clear').onclick=()=>{snap();blocks.clear();rebuild();};
+      document.getElementById('undo').onclick=()=>{if(!undo.length)return;blocks.clear();undo.pop().forEach(b=>blocks.set(key(b.x,b.y,b.z),b));rebuild();};
+      document.getElementById('export-btn').onclick=()=>{document.getElementById('code-out').textContent=compile();document.getElementById('modal').classList.remove('hidden');document.getElementById('modal').classList.add('flex');};
+      document.getElementById('close-modal').onclick=()=>{document.getElementById('modal').classList.add('hidden');document.getElementById('modal').classList.remove('flex');};
+      document.getElementById('dl').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([compile()],{type:'text/html'}));a.download='index.html';a.click();};
+      addEventListener('keydown',e=>{if(e.key>='1'&&e.key<='5'){erase=false;activeType=TYPES[+e.key-1].id;}if(e.key.toLowerCase()==='x')erase=!erase;});
+
+      (function loop(){requestAnimationFrame(loop);renderer.render(scene,camera);})();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BlockGrid — 3D Voxel Website Builder</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          colors: {
+            obsidian: '#070b12',
+            slatehud: '#0d1420',
+            neoncyan: '#22d3ee',
+            neonemerald: '#10b981',
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #070b12;
+      color: #e2e8f0;
+      font-family: 'Inter', system-ui, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .hud-grid-bg {
+      background-image:
+        radial-gradient(circle at 50% 50%, rgba(34, 211, 238, 0.06), transparent 65%),
+        linear-gradient(to right, rgba(34, 211, 238, 0.04) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(34, 211, 238, 0.04) 1px, transparent 1px);
+      background-size: 100% 100%, 32px 32px, 32px 32px;
+    }
+
+    .glass-panel {
+      background: rgba(11, 18, 30, 0.84);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(56, 189, 248, 0.18);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    }
+
+    .slot-active {
+      border-color: #22d3ee !important;
+      box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.6), 0 0 20px rgba(34, 211, 238, 0.32);
+      transform: translateY(-4px) scale(1.04);
+    }
+
+    .slot-eraser-active {
+      border-color: #f43f5e !important;
+      box-shadow: 0 0 0 1px rgba(244, 63, 94, 0.65), 0 0 20px rgba(244, 63, 94, 0.35);
+      transform: translateY(-4px) scale(1.04);
+    }
+
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.6); }
+    ::-webkit-scrollbar-thumb { background: rgba(56, 189, 248, 0.28); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(34, 211, 238, 0.5); }
+
+    #voxel-canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  </style>
+</head>
+<body class="bg-obsidian text-slate-100 overflow-hidden">
+  <div id="viewport-root" class="relative w-full h-full hud-grid-bg">
+    <canvas id="voxel-canvas"></canvas>
+
+    <!-- Top HUD Bar -->
+    <header class="pointer-events-none fixed top-0 left-0 right-0 z-30 p-2.5 sm:p-3.5 flex flex-wrap items-center justify-between gap-2">
+      <div class="pointer-events-auto glass-panel rounded-xl px-3 py-2 flex items-center gap-3">
+        <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-400/25 to-emerald-400/25 border border-cyan-400/40 flex items-center justify-center font-mono text-cyan-300 font-bold text-sm">
+          BG
+        </div>
+        <div class="leading-tight">
+          <div class="flex items-center gap-2">
+            <span class="font-mono font-bold text-sm tracking-wide text-white">BLOCKGRID</span>
+            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">AUTOSAVE</span>
+          </div>
+          <p id="status-readout" class="text-[11px] font-mono text-slate-400 truncate max-w-[210px] sm:max-w-[300px]">
+            0 blocks · Orbit/Pan
+          </p>
+        </div>
+      </div>
+
+      <div class="pointer-events-auto glass-panel rounded-xl p-1.5 flex items-center flex-wrap gap-1 sm:gap-1.5">
+        <button id="btn-preset-landing" class="font-mono text-xs px-2.5 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 text-slate-200 transition">Landing</button>
+        <button id="btn-preset-portfolio" class="font-mono text-xs px-2.5 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 text-slate-200 transition">Portfolio</button>
+        <button id="btn-clear" class="font-mono text-xs px-2.5 py-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-rose-200 transition">Clear</button>
+        <div class="h-5 w-px bg-slate-700/70 mx-0.5 hidden sm:block"></div>
+        <button id="btn-undo" class="font-mono text-xs px-2.5 py-2 rounded-lg bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 text-slate-200 transition flex items-center gap-1.5">
+          <span>Undo</span>
+          <span id="undo-count" class="text-[10px] text-cyan-300/80">0</span>
+        </button>
+        <button id="btn-reset-cam" class="font-mono text-xs px-2.5 py-2 rounded-lg bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 text-slate-300 transition">Reset View</button>
+        <button id="btn-toggle-inspector" class="font-mono text-xs px-3 py-2 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 font-semibold transition">Live Preview</button>
+        <button id="btn-open-code" class="font-mono text-xs px-3 py-2 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 font-semibold transition">Export</button>
+      </div>
+    </header>
+
+    <!-- Toast -->
+    <div id="toast-box" class="pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 z-50 opacity-0 transition-all duration-200 -translate-y-2">
+      <div class="glass-panel rounded-xl px-4 py-2 text-xs font-mono text-cyan-200 border border-cyan-400/40 flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+        <span id="toast-text">Ready</span>
+      </div>
+    </div>
+
+    <!-- Controls Legend -->
+    <aside class="pointer-events-none fixed bottom-24 left-3 z-20 hidden lg:block">
+      <div class="glass-panel rounded-xl p-3 text-[11px] font-mono text-slate-300 space-y-1.5 w-64">
+        <div class="flex items-center justify-between text-cyan-300 font-semibold border-b border-slate-700/60 pb-1">
+          <span>CONTROLS</span>
+          <button id="btn-legend-toggle" class="pointer-events-auto text-[10px] text-slate-400 hover:text-white">hide</button>
+        </div>
+        <div id="legend-body" class="space-y-1 text-slate-400">
+          <div><span class="text-slate-200">Click</span> Place block on face</div>
+          <div><span class="text-slate-200">R-Click / Alt+Click</span> Remove block</div>
+          <div><span class="text-slate-200">L-Drag</span> Orbit · <span class="text-slate-200">M/R-Drag</span> Pan</div>
+          <div><span class="text-slate-200">Scroll</span> Zoom · <span class="text-slate-200">1–5</span> Blocks · <span class="text-slate-200">X</span> Erase</div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Quick Text Editor -->
+    <div id="quick-editor" class="fixed bottom-24 right-3 z-30 glass-panel rounded-xl p-2.5 w-[290px] sm:w-[320px]">
+      <div class="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-1.5">
+        <span class="flex items-center gap-1.5 text-cyan-300 font-semibold">
+          <span id="hover-swatch" class="w-2.5 h-2.5 rounded-sm bg-cyan-400 inline-block"></span>
+          <span id="active-coord-label">No block selected</span>
+        </span>
+        <span id="hover-text" class="truncate max-w-[130px]">Target: none</span>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <input id="block-note-input" type="text" placeholder="Edit selected block heading/label..." class="flex-1 bg-slate-950/90 border border-slate-700/80 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400" />
+        <button id="btn-apply-note" class="font-mono text-[11px] px-2.5 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200">Save</button>
+      </div>
+    </div>
+
+    <!-- Bottom Hotbar -->
+    <nav aria-label="Block Hotbar" class="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 max-w-[96vw]">
+      <div class="glass-panel rounded-2xl p-1.5 sm:p-2 flex items-end gap-1.5 overflow-x-auto">
+        <div id="hotbar-slots" class="flex items-end gap-1.5"></div>
+        <div class="h-11 w-px bg-slate-700/70 mx-0.5 shrink-0"></div>
+        <button id="btn-eraser" title="Eraser Mode (X)" class="hotbar-slot shrink-0 w-16 h-16 rounded-xl bg-slate-900/90 border border-slate-700/80 flex flex-col items-center justify-center gap-1 transition relative">
+          <span class="absolute top-1 left-1.5 text-[9px] font-mono text-rose-300/80">X</span>
+          <span class="text-lg leading-none text-rose-400 font-mono">✕</span>
+          <span class="text-[9px] font-mono text-rose-200 tracking-tight">ERASE</span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- Live DOM Preview Drawer -->
+    <aside id="inspector-drawer" class="fixed top-16 right-0 bottom-0 z-40 w-full sm:w-[440px] lg:w-[500px] translate-x-full transition-transform duration-300 ease-out flex flex-col glass-panel border-l border-cyan-400/25 rounded-none sm:rounded-tl-2xl overflow-hidden">
+      <div class="px-4 py-3 border-b border-slate-700/70 flex items-center justify-between bg-slate-950/60">
+        <div>
+          <h2 class="font-mono text-sm font-bold text-cyan-300 flex items-center gap-2">
+            <span>LIVE DOM PREVIEW</span>
+            <span id="preview-block-count" class="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-200 border border-cyan-400/30">0 bands</span>
+          </h2>
+          <p class="text-[11px] text-slate-400">Z rows → bands · X → columns · Y height → elevation &amp; shadow</p>
+        </div>
+        <button id="btn-close-inspector" class="font-mono text-xs px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600/60">Close</button>
+      </div>
+      <div class="flex-1 overflow-y-auto p-3 sm:p-4 bg-[#060911]">
+        <div class="rounded-xl overflow-hidden border border-slate-700/80 shadow-2xl bg-slate-950">
+          <div class="bg-slate-900 px-3 py-2 border-b border-slate-800 flex items-center justify-between">
+            <div class="flex items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-rose-500/70"></span>
+              <span class="w-2.5 h-2.5 rounded-full bg-amber-400/70"></span>
+              <span class="w-2.5 h-2.5 rounded-full bg-emerald-400/70"></span>
+            </div>
+            <span class="font-mono text-[10px] text-slate-400">index.html preview</span>
+            <button id="btn-drawer-export" class="font-mono text-[10px] text-cyan-300 hover:underline">Export &rarr;</button>
+          </div>
+          <iframe id="live-preview-frame" sandbox="allow-same-origin" class="w-full h-[640px] bg-slate-950 border-0"></iframe>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Export & Deploy Modal -->
+    <div id="code-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-3 sm:p-6 bg-black/75 backdrop-blur-sm">
+      <div class="glass-panel rounded-2xl w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden border border-cyan-400/35">
+        <div class="px-4 py-3 border-b border-slate-700/80 flex flex-wrap items-center justify-between gap-2 bg-slate-950/70">
+          <div>
+            <h3 class="font-mono text-sm font-bold text-cyan-300">EXPORT &amp; PUBLISH</h3>
+            <p class="text-[11px] text-slate-400">Copy standalone index.html, download it, or copy CLI deploy commands</p>
+          </div>
+          <div class="flex items-center flex-wrap gap-2">
+            <button id="btn-copy-html" class="font-mono text-xs px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 transition">Copy HTML</button>
+            <button id="btn-download-html" class="font-mono text-xs px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 transition">Download index.html</button>
+            <button id="btn-copy-deploy" class="font-mono text-xs px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 transition">Copy Deploy CLI</button>
+            <button id="btn-close-code" class="font-mono text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600/70 text-slate-200 transition">Close</button>
+          </div>
+        </div>
+        <div class="px-4 py-2.5 bg-slate-900/90 border-b border-slate-800 font-mono text-[11px] text-slate-300 space-y-1">
+          <div class="text-amber-300 font-semibold">Quick Deploy Commands (save file as index.html first):</div>
+          <pre id="deploy-commands-output" class="text-slate-300 overflow-x-auto leading-snug">npx wrangler pages deploy . --project-name=blockgrid-site
+npx vercel --prod
+git init &amp;&amp; git add index.html &amp;&amp; git commit -m "Publish BlockGrid" &amp;&amp; gh repo create --public --source=. --push</pre>
+        </div>
+        <pre class="flex-1 overflow-auto p-4 font-mono text-xs text-emerald-200/95 bg-[#05080f] leading-relaxed"><code id="exported-code-output"></code></pre>
+      </div>
+    </div>
+
+    <!-- WebGL Fallback -->
+    <div id="webgl-fallback" class="hidden fixed inset-0 z-50 items-center justify-center p-6 bg-obsidian">
+      <div class="glass-panel rounded-2xl p-6 max-w-md text-center space-y-3">
+        <h2 class="font-mono text-lg font-bold text-rose-400">WebGL Unavailable</h2>
+        <p class="text-sm text-slate-300">Could not initialize a WebGL context in this browser.</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const BLOCK_TYPES = [
+        { id: 'nav', key: '1', name: 'Nav', shortLabel: 'NAV', accent: '#38bdf8', bg: '#0f172a', border: '#38bdf8', defaultTitle: 'BlockGrid', defaultBody: 'Work · About · Contact' },
+        { id: 'hero', key: '2', name: 'Hero', shortLabel: 'HERO', accent: '#22d3ee', bg: '#0e293b', border: '#22d3ee', defaultTitle: 'Build Websites in 3D', defaultBody: 'Place blocks, stack height for elevation, and export clean HTML.' },
+        { id: 'card', key: '3', name: 'Card', shortLabel: 'CARD', accent: '#34d399', bg: '#064e3b', border: '#10b981', defaultTitle: 'Feature Card', defaultBody: 'Responsive column compiled from X coordinates.' },
+        { id: 'cta', key: '4', name: 'CTA', shortLabel: 'CTA', accent: '#fbbf24', bg: '#451a03', border: '#f59e0b', defaultTitle: 'Get Started', defaultBody: 'Launch your static page in seconds.' },
+        { id: 'footer', key: '5', name: 'Footer', shortLabel: 'FOOTER', accent: '#94a3b8', bg: '#090d16', border: '#475569', defaultTitle: '© 2026 BlockGrid', defaultBody: 'Built with BlockGrid · Exported index.html' }
+      ];
+
+      const BLOCK_MAP = Object.fromEntries(BLOCK_TYPES.map((b) => [b.id, b]));
+      const STORAGE_KEY = 'blockgrid_autosave_v1';
+      const MAX_UNDO = 35;
+      const GRID_LIMIT = 10;
+
+      function createBlockTexture(def) {
+        const size = 128;
+        const c = document.createElement('canvas');
+        c.width = size; c.height = size;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = def.bg;
+        ctx.fillRect(0, 0, size, size);
+        for (let y = 0; y < size; y += 16) {
+          for (let x = 0; x < size; x += 16) {
+            const h = ((x * 73856093) ^ (y * 19349663)) & 255;
+            ctx.fillStyle = h > 128 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.08)';
+            ctx.fillRect(x, y, 16, 16);
+          }
+        }
+        ctx.strokeStyle = def.border;
+        ctx.lineWidth = 7;
+        ctx.strokeRect(5, 5, size - 10, size - 10);
+        ctx.fillStyle = def.accent;
+        ctx.font = 'bold 22px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(def.shortLabel, size / 2, size / 2);
+        const tex = new THREE.CanvasTexture(c);
+        tex.magFilter = THREE.NearestFilter;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        return tex;
+      }
+
+      const state = {
+        blocks: new Map(),
+        selectedType: 'hero',
+        eraserMode: false,
+        undoStack: [],
+        hoveredCoord: null,
+        selectedCoord: null,
+        inspectorOpen: false
+      };
+
+      const coordKey = (x, y, z) => `${x},${y},${z}`;
+      const cloneBlocks = () => Array.from(state.blocks.values()).map((b) => ({ ...b }));
+
+      function saveAutosave() {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(cloneBlocks())); } catch (e) {}
+      }
+
+      function loadAutosave() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return false;
+          const arr = JSON.parse(raw);
+          if (!Array.isArray(arr) || !arr.length) return false;
+          state.blocks.clear();
+          arr.forEach((b) => {
+            if (BLOCK_MAP[b.type]) {
+              state.blocks.set(coordKey(b.x, b.y, b.z), { x: +b.x || 0, y: +b.y || 0, z: +b.z || 0, type: b.type, note: String(b.note || '') });
+            }
+          });
+          return state.blocks.size > 0;
+        } catch (e) { return false; }
+      }
+
+      function pushUndo() {
+        state.undoStack.push(cloneBlocks());
+        if (state.undoStack.length > MAX_UNDO) state.undoStack.shift();
+        document.getElementById('undo-count').textContent = String(state.undoStack.length);
+      }
+
+      function getPresetBlocks(name) {
+        const list = [];
+        const add = (x, y, z, type, note = '') => list.push({ x, y, z, type, note });
+        if (name === 'portfolio') {
+          add(-2, 1, -2, 'nav', 'Maya Lin · Studio');
+          add(2, 1, -2, 'cta', 'Book Project');
+          add(-1, 2, -1, 'hero', 'Spatial & Web Designer');
+          add(1, 2, -1, 'hero', 'Selected Work 2026');
+          add(-2, 1, 0, 'card', 'Kinetix OS');
+          add(0, 1, 0, 'card', 'Monolith Audio');
+          add(2, 1, 0, 'card', 'Northstar Type');
+          add(0, 0, 2, 'footer', '© 2026 Maya Lin');
+          return list;
+        }
+        add(0, 1, -2, 'nav', 'BlockGrid');
+        add(-1, 2, -1, 'hero', 'Ship Pages from 3D Blocks');
+        add(1, 2, -1, 'hero', 'Live HTML & CSS Export');
+        add(-2, 1, 0, 'card', 'Instant Grid');
+        add(0, 1, 0, 'card', 'Elevation Shadows');
+        add(2, 1, 0, 'card', 'Zero Dependencies');
+        add(0, 1, 1, 'cta', 'Deploy Now');
+        add(0, 0, 2, 'footer', '© 2026 BlockGrid');
+        return list;
+      }
+
+      const canvas = document.getElementById('voxel-canvas');
+      let renderer, scene, camera, voxelGroup, ghostMesh, hoverWireframe, particles;
+      const materialsByType = {};
+      const boxGeo = new THREE.BoxGeometry(0.98, 0.98, 0.98);
+
+      const camState = {
+        target: new THREE.Vector3(0, 1.2, 0),
+        spherical: new THREE.Spherical(12.5, 1.02, 0.58),
+        pos: new THREE.Vector3(),
+        isDragging: false,
+        dragMode: 'orbit',
+        dragStart: { x: 0, y: 0 },
+        dragMoved: false
+      };
+
+      const raycaster = new THREE.Raycaster();
+      const pointerNDC = new THREE.Vector2(-99, -99);
+
+      function showToast(msg, duration = 2000) {
+        const box = document.getElementById('toast-box');
+        document.getElementById('toast-text').textContent = msg;
+        box.classList.remove('opacity-0', '-translate-y-2');
+        box.classList.add('opacity-100', 'translate-y-0');
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(() => {
+          box.classList.remove('opacity-100', 'translate-y-0');
+          box.classList.add('opacity-0', '-translate-y-2');
+        }, duration);
+      }
+
+      function initThree() {
+        try {
+          renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+          renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+          renderer.setSize(window.innerWidth, window.innerHeight);
+          renderer.shadowMap.enabled = true;
+          renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        } catch (err) {
+          document.getElementById('webgl-fallback').classList.remove('hidden');
+          document.getElementById('webgl-fallback').classList.add('flex');
+          return false;
+        }
+
+        scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x070b12, 0.022);
+        camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 200);
+
+        scene.add(new THREE.HemisphereLight(0x7dd3fc, 0x0f172a, 0.9));
+        const dirLight = new THREE.DirectionalLight(0xe0f2fe, 1.05);
+        dirLight.position.set(12, 20, 14);
+        dirLight.castShadow = true;
+        scene.add(dirLight);
+
+        const grid = new THREE.GridHelper(22, 22, 0x22d3ee, 0x1e293b);
+        grid.position.y = -0.5;
+        grid.material.transparent = true;
+        grid.material.opacity = 0.45;
+        scene.add(grid);
+
+        const floorGeo = new THREE.PlaneGeometry(22, 22);
+        floorGeo.rotateX(-Math.PI / 2);
+        const floor = new THREE.Mesh(floorGeo, new THREE.MeshStandardMaterial({ color: 0x09101c, roughness: 0.9, transparent: true, opacity: 0.72 }));
+        floor.position.y = -0.505;
+        floor.receiveShadow = true;
+        floor.userData.isFloor = true;
+        scene.add(floor);
+
+        // Subtle ambient particles
+        const pCount = 260;
+        const pPositions = new Float32Array(pCount * 3);
+        for (let i = 0; i < pCount; i++) {
+          pPositions[i * 3] = (Math.random() - 0.5) * 34;
+          pPositions[i * 3 + 1] = Math.random() * 14 - 1;
+          pPositions[i * 3 + 2] = (Math.random() - 0.5) * 34;
+        }
+        const pGeo = new THREE.BufferGeometry();
+        pGeo.setAttribute('position', new THREE.BufferAttribute(pPositions, 3));
+        particles = new THREE.Points(pGeo, new THREE.PointsMaterial({ color: 0x38bdf8, size: 0.08, transparent: true, opacity: 0.35 }));
+        scene.add(particles);
+
+        BLOCK_TYPES.forEach((def) => {
+          materialsByType[def.id] = new THREE.MeshStandardMaterial({ map: createBlockTexture(def), roughness: 0.52, metalness: 0.12 });
+        });
+
+        voxelGroup = new THREE.Group();
+        scene.add(voxelGroup);
+
+        ghostMesh = new THREE.Mesh(new THREE.BoxGeometry(1.01, 1.01, 1.01), new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.3, depthWrite: false }));
+        ghostMesh.visible = false;
+        scene.add(ghostMesh);
+
+        hoverWireframe = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.04, 1.04, 1.04)), new THREE.LineBasicMaterial({ color: 0x10b981 }));
+        hoverWireframe.visible = false;
+        scene.add(hoverWireframe);
+
+        syncCamera();
+        return true;
+      }
+
+      function syncCamera() {
+        camState.pos.setFromSpherical(camState.spherical).add(camState.target);
+        camera.position.copy(camState.pos);
+        camera.lookAt(camState.target);
+      }
+
+      function resetCamera() {
+        camState.target.set(0, 1.2, 0);
+        camState.spherical.set(12.5, 1.02, 0.58);
+        syncCamera();
+        showToast('View reset');
+      }
+
+      function rebuildVoxelMeshes() {
+        if (!voxelGroup) return;
+        while (voxelGroup.children.length > 0) voxelGroup.remove(voxelGroup.children[0]);
+        state.blocks.forEach((b) => {
+          const mesh = new THREE.Mesh(boxGeo, materialsByType[b.type] || materialsByType.hero);
+          mesh.position.set(b.x, b.y, b.z);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          mesh.userData.coord = { x: b.x, y: b.y, z: b.z };
+          voxelGroup.add(mesh);
+        });
+        saveAutosave();
+        updateStatusHUD();
+        if (state.inspectorOpen) renderLiveDOMPreview();
+      }
+
+      function setBlock(x, y, z, type, note = '', recordUndo = true) {
+        if (Math.abs(x) > GRID_LIMIT || Math.abs(z) > GRID_LIMIT || y < 0 || y > 10) return showToast('Out of build bounds');
+        if (recordUndo) pushUndo();
+        const key = coordKey(x, y, z);
+        const existing = state.blocks.get(key);
+        state.blocks.set(key, { x, y, z, type, note: note || (existing ? existing.note : '') });
+        state.selectedCoord = { x, y, z };
+        rebuildVoxelMeshes();
+        syncQuickEditor();
+      }
+
+      function removeBlock(x, y, z, recordUndo = true) {
+        const key = coordKey(x, y, z);
+        if (!state.blocks.has(key)) return;
+        if (recordUndo) pushUndo();
+        state.blocks.delete(key);
+        if (state.selectedCoord && coordKey(state.selectedCoord.x, state.selectedCoord.y, state.selectedCoord.z) === key) state.selectedCoord = null;
+        rebuildVoxelMeshes();
+        syncQuickEditor();
+      }
+
+      function loadPreset(name) {
+        pushUndo();
+        state.blocks.clear();
+        getPresetBlocks(name).forEach((b) => state.blocks.set(coordKey(b.x, b.y, b.z), b));
+        state.selectedCoord = null;
+        rebuildVoxelMeshes();
+        syncQuickEditor();
+        showToast(name === 'clear' ? 'Grid cleared' : `Loaded ${name} preset`);
+      }
+
+      function undoLastAction() {
+        if (!state.undoStack.length) return showToast('Nothing to undo');
+        const prev = state.undoStack.pop();
+        state.blocks.clear();
+        prev.forEach((b) => state.blocks.set(coordKey(b.x, b.y, b.z), b));
+        rebuildVoxelMeshes();
+        syncQuickEditor();
+        document.getElementById('undo-count').textContent = String(state.undoStack.length);
+        showToast('Undid last change');
+      }
+
+      function updateStatusHUD() {
+        const tool = state.eraserMode ? 'ERASE' : BLOCK_MAP[state.selectedType].shortLabel;
+        document.getElementById('status-readout').textContent = `${state.blocks.size} blocks · ${tool} · Orbit/Pan`;
+      }
+
+      function updateRaycast() {
+        if (!scene || !camera || !voxelGroup) return;
+        raycaster.setFromCamera(pointerNDC, camera);
+        const targets = [...voxelGroup.children];
+        const floor = scene.children.find((o) => o.userData && o.userData.isFloor);
+        if (floor) targets.push(floor);
+        const hits = raycaster.intersectObjects(targets, false);
+        const hoverText = document.getElementById('hover-text');
+        const hoverSwatch = document.getElementById('hover-swatch');
+
+        if (!hits.length) {
+          state.hoveredCoord = null;
+          ghostMesh.visible = false;
+          hoverWireframe.visible = false;
+          hoverText.textContent = 'Target: none';
+          return;
+        }
+        const hit = hits[0];
+        if (hit.object.userData.isFloor) {
+          const x = Math.round(hit.point.x), z = Math.round(hit.point.z);
+          state.hoveredCoord = { hitCoord: null, placeCoord: { x, y: 0, z } };
+          hoverWireframe.visible = false;
+          ghostMesh.visible = !state.eraserMode && Math.abs(x) <= GRID_LIMIT && Math.abs(z) <= GRID_LIMIT;
+          if (ghostMesh.visible) {
+            ghostMesh.position.set(x, 0, z);
+            ghostMesh.material.color.set(BLOCK_MAP[state.selectedType].accent);
+          }
+          hoverText.textContent = `Floor (${x}, 0, ${z})`;
+          hoverSwatch.style.backgroundColor = BLOCK_MAP[state.selectedType].accent;
+          return;
+        }
+        const c = hit.object.userData.coord;
+        const n = hit.face ? hit.face.normal : { x: 0, y: 1, z: 0 };
+        state.hoveredCoord = { hitCoord: c, placeCoord: { x: c.x + Math.round(n.x), y: c.y + Math.round(n.y), z: c.z + Math.round(n.z) } };
+        const existing = state.blocks.get(coordKey(c.x, c.y, c.z));
+        const def = existing ? BLOCK_MAP[existing.type] : BLOCK_MAP.hero;
+        hoverWireframe.position.set(c.x, c.y, c.z);
+        hoverWireframe.material.color.set(state.eraserMode ? 0xf43f5e : 0x10b981);
+        hoverWireframe.visible = true;
+        ghostMesh.visible = !state.eraserMode;
+        if (ghostMesh.visible) {
+          ghostMesh.position.set(state.hoveredCoord.placeCoord.x, state.hoveredCoord.placeCoord.y, state.hoveredCoord.placeCoord.z);
+          ghostMesh.material.color.set(BLOCK_MAP[state.selectedType].accent);
+        }
+        hoverText.textContent = `${def.shortLabel} (${c.x}, ${c.y}, ${c.z})`;
+        hoverSwatch.style.backgroundColor = state.eraserMode ? '#f43f5e' : def.accent;
+      }
+
+      function handleCanvasClick(event, isRightClick) {
+        if (!state.hoveredCoord) return;
+        const { hitCoord, placeCoord } = state.hoveredCoord;
+        if (isRightClick || event.altKey || state.eraserMode) {
+          if (hitCoord) removeBlock(hitCoord.x, hitCoord.y, hitCoord.z, true);
+        } else if (hitCoord) {
+          state.selectedCoord = { ...hitCoord };
+          syncQuickEditor();
+          if (placeCoord && !state.blocks.has(coordKey(placeCoord.x, placeCoord.y, placeCoord.z))) {
+            setBlock(placeCoord.x, placeCoord.y, placeCoord.z, state.selectedType, '', true);
+          }
+        } else if (placeCoord && !state.blocks.has(coordKey(placeCoord.x, placeCoord.y, placeCoord.z))) {
+          setBlock(placeCoord.x, placeCoord.y, placeCoord.z, state.selectedType, '', true);
+        }
+      }
+
+      const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+      function compileHTMLDocument() {
+        const byZ = new Map();
+        Array.from(state.blocks.values()).forEach((b) => {
+          if (!byZ.has(b.z)) byZ.set(b.z, []);
+          byZ.get(b.z).push(b);
+        });
+        const bands = Array.from(byZ.entries()).sort((a, b) => a[0] - b[0]).map(([z, cols]) => {
+          cols.sort((a, b) => a.x - b.x || b.y - a.y);
+          return { z, maxY: Math.max(...cols.map((c) => c.y)), cols };
+        });
+        document.getElementById('preview-block-count').textContent = `${bands.length} bands`;
+
+        const bandsHTML = bands.map((band) => {
+          const colsCount = Math.min(Math.max(band.cols.length, 1), 4);
+          const bandShadow = `0 ${4 + band.maxY * 6}px ${14 + band.maxY * 10}px rgba(0,0,0,${Math.min(0.65, 0.25 + band.maxY * 0.08).toFixed(2)})`;
+          const items = band.cols.map((b) => {
+            const def = BLOCK_MAP[b.type] || BLOCK_MAP.card;
+            const lift = Math.max(0, b.y) * -6;
+            const shadow = `0 ${2 + b.y * 5}px ${10 + b.y * 8}px rgba(0,0,0,0.45)`;
+            const title = esc(b.note || def.defaultTitle);
+            if (b.type === 'nav') return `      <header class="vs-nav" style="transform:translateY(${lift}px);box-shadow:${shadow};border-color:${def.border}"><strong>${title}</strong><span>${esc(def.defaultBody)}</span></header>`;
+            if (b.type === 'hero') return `      <section class="vs-hero" style="transform:translateY(${lift}px);box-shadow:${shadow};border-color:${def.border}"><h1>${title}</h1><p>${esc(def.defaultBody)}</p></section>`;
+            if (b.type === 'cta') return `      <div class="vs-cta" style="transform:translateY(${lift}px);box-shadow:${shadow}"><a href="#top">${title}</a></div>`;
+            if (b.type === 'footer') return `      <footer class="vs-footer" style="transform:translateY(${lift}px);box-shadow:${shadow}"><strong>${title}</strong> · <span>${esc(def.defaultBody)}</span></footer>`;
+            return `      <article class="vs-card" style="transform:translateY(${lift}px);box-shadow:${shadow};border-color:${def.border}"><h3>${title}</h3><p>${esc(def.defaultBody)}</p></article>`;
+          }).join('\n');
+          return `  <div class="vs-band" data-z="${band.z}" style="box-shadow:${bandShadow}"><div class="vs-grid" style="grid-template-columns:repeat(${colsCount},minmax(0,1fr))">\n${items}\n  </div></div>`;
+        });
+
+        return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/><title>BlockGrid Export</title><style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:Inter,system-ui,sans-serif;background:#070b12;color:#f1f5f9;padding:1.5rem}.vs-wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:1.25rem}.vs-band{background:#0d1420;border:1px solid rgba(148,163,184,.16);border-radius:1rem;padding:1rem}.vs-grid{display:grid;gap:1rem}@media(max-width:720px){.vs-grid{grid-template-columns:1fr!important}}.vs-nav,.vs-hero,.vs-card,.vs-cta,.vs-footer{background:#111b2e;border:1px solid rgba(148,163,184,.25);border-radius:.75rem;padding:1.25rem}.vs-nav{display:flex;justify-content:space-between;align-items:center;gap:1rem}.vs-nav strong{color:#38bdf8}.vs-nav span,.vs-card p,.vs-hero p,.vs-footer span{color:#94a3b8;font-size:.92rem}.vs-hero h1{font-size:clamp(1.5rem,3.5vw,2.3rem);color:#22d3ee;margin-bottom:.35rem}.vs-card h3{color:#34d399;margin-bottom:.35rem}.vs-cta{display:flex;align-items:center;justify-content:center;background:rgba(245,158,11,.12);border-color:#f59e0b}.vs-cta a{color:#fde68a;font-weight:700;text-decoration:none}.vs-footer{text-align:center;color:#cbd5e1}</style></head><body id="top"><div class="vs-wrap">\n${bandsHTML.join('\n\n')}\n</div></body></html>`;
+      }
+
+      function renderLiveDOMPreview() { document.getElementById('live-preview-frame').srcdoc = compileHTMLDocument(); }
+      function openCodeModal() {
+        document.getElementById('exported-code-output').textContent = compileHTMLDocument();
+        const m = document.getElementById('code-modal');
+        m.classList.remove('hidden'); m.classList.add('flex');
+      }
+      function closeCodeModal() {
+        const m = document.getElementById('code-modal');
+        m.classList.add('hidden'); m.classList.remove('flex');
+      }
+
+      function buildHotbar() {
+        const wrap = document.getElementById('hotbar-slots');
+        wrap.innerHTML = '';
+        BLOCK_TYPES.forEach((def) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.dataset.type = def.id;
+          btn.className = 'hotbar-slot shrink-0 w-16 h-16 rounded-xl bg-slate-900/90 border border-slate-700/80 flex flex-col items-center justify-center gap-1 transition relative';
+          btn.innerHTML = `<span class="w-7 h-7 rounded-md border flex items-center justify-center font-mono text-[10px] font-bold" style="background:${def.bg};border-color:${def.border};color:${def.accent}">${def.key}</span><span class="text-[9px] font-mono text-slate-200">${def.shortLabel}</span>`;
+          btn.addEventListener('click', () => { state.selectedType = def.id; state.eraserMode = false; updateHotbarUI(); updateStatusHUD(); });
+          wrap.appendChild(btn);
+        });
+        updateHotbarUI();
+      }
+
+      function updateHotbarUI() {
+        document.querySelectorAll('#hotbar-slots .hotbar-slot').forEach((el) => el.classList.toggle('slot-active', !state.eraserMode && el.dataset.type === state.selectedType));
+        document.getElementById('btn-eraser').classList.toggle('slot-eraser-active', state.eraserMode);
+      }
+
+      function syncQuickEditor() {
+        const label = document.getElementById('active-coord-label');
+        const input = document.getElementById('block-note-input');
+        if (!state.selectedCoord) { label.textContent = 'No block selected'; input.value = ''; return; }
+        const { x, y, z } = state.selectedCoord;
+        const b = state.blocks.get(coordKey(x, y, z));
+        label.textContent = `(${x}, ${y}, ${z})`;
+        input.value = b ? b.note || '' : '';
+      }
+
+      function copyText(text, msg) {
+        const ta = document.createElement('textarea');
+        ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        try { document.execCommand('copy'); showToast(msg); } catch (e) { showToast('Copy failed'); }
+        document.body.removeChild(ta);
+      }
+
+      function bindEvents() {
+        window.addEventListener('resize', () => {
+          if (!renderer || !camera) return;
+          camera.aspect = window.innerWidth / window.innerHeight;
+          camera.updateProjectionMatrix();
+          renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+        canvas.addEventListener('pointermove', (e) => {
+          const r = canvas.getBoundingClientRect();
+          pointerNDC.x = ((e.clientX - r.left) / r.width) * 2 - 1;
+          pointerNDC.y = -((e.clientY - r.top) / r.height) * 2 + 1;
+          if (camState.isDragging) {
+            const dx = e.clientX - camState.dragStart.x, dy = e.clientY - camState.dragStart.y;
+            if (Math.hypot(dx, dy) > 4) camState.dragMoved = true;
+            if (camState.dragMode === 'pan') {
+              const right = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0);
+              const up = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 1);
+              const s = camState.spherical.radius * 0.0018;
+              camState.target.addScaledVector(right, -dx * s).addScaledVector(up, dy * s);
+            } else {
+              camState.spherical.theta -= dx * 0.008;
+              camState.spherical.phi = Math.max(0.2, Math.min(Math.PI * 0.49, camState.spherical.phi - dy * 0.008));
+            }
+            syncCamera();
+            camState.dragStart = { x: e.clientX, y: e.clientY };
+          } else updateRaycast();
+        });
+        canvas.addEventListener('pointerdown', (e) => {
+          camState.isDragging = true;
+          camState.dragMode = e.button === 1 || (e.button === 2 && e.shiftKey) ? 'pan' : 'orbit';
+          camState.dragStart = { x: e.clientX, y: e.clientY };
+          camState.dragMoved = false;
+        });
+        window.addEventListener('pointerup', (e) => {
+          if (camState.isDragging && !camState.dragMoved && e.target === canvas) { updateRaycast(); handleCanvasClick(e, e.button === 2); }
+          camState.isDragging = false;
+        });
+        canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+        canvas.addEventListener('wheel', (e) => { e.preventDefault(); camState.spherical.radius = Math.max(5, Math.min(30, camState.spherical.radius + e.deltaY * 0.012)); syncCamera(); }, { passive: false });
+        window.addEventListener('keydown', (e) => {
+          const tag = document.activeElement && document.activeElement.tagName;
+          if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+          const k = e.key.toLowerCase();
+          if (k >= '1' && k <= '5') { state.selectedType = BLOCK_TYPES[+k - 1].id; state.eraserMode = false; updateHotbarUI(); updateStatusHUD(); }
+          else if (k === 'x') { state.eraserMode = !state.eraserMode; updateHotbarUI(); updateStatusHUD(); }
+          else if ((e.metaKey || e.ctrlKey) && k === 'z') { e.preventDefault(); undoLastAction(); }
+          else if (k === 'escape') closeCodeModal();
+        });
+        document.getElementById('btn-preset-landing').addEventListener('click', () => loadPreset('landing'));
+        document.getElementById('btn-preset-portfolio').addEventListener('click', () => loadPreset('portfolio'));
+        document.getElementById('btn-clear').addEventListener('click', () => loadPreset('clear'));
+        document.getElementById('btn-undo').addEventListener('click', undoLastAction);
+        document.getElementById('btn-reset-cam').addEventListener('click', resetCamera);
+        document.getElementById('btn-eraser').addEventListener('click', () => { state.eraserMode = !state.eraserMode; updateHotbarUI(); updateStatusHUD(); });
+        const drawer = document.getElementById('inspector-drawer');
+        const toggleDrawer = (force) => { state.inspectorOpen = typeof force === 'boolean' ? force : !state.inspectorOpen; drawer.classList.toggle('translate-x-full', !state.inspectorOpen); if (state.inspectorOpen) renderLiveDOMPreview(); };
+        document.getElementById('btn-toggle-inspector').addEventListener('click', () => toggleDrawer());
+        document.getElementById('btn-close-inspector').addEventListener('click', () => toggleDrawer(false));
+        document.getElementById('btn-drawer-export').addEventListener('click', openCodeModal);
+        document.getElementById('btn-apply-note').addEventListener('click', () => {
+          if (!state.selectedCoord) return showToast('Click a block first');
+          const key = coordKey(state.selectedCoord.x, state.selectedCoord.y, state.selectedCoord.z);
+          const b = state.blocks.get(key);
+          if (!b) return;
+          pushUndo();
+          b.note = document.getElementById('block-note-input').value.trim();
+          state.blocks.set(key, b); saveAutosave();
+          if (state.inspectorOpen) renderLiveDOMPreview();
+          showToast('Saved block label');
+        });
+        document.getElementById('btn-open-code').addEventListener('click', openCodeModal);
+        document.getElementById('btn-close-code').addEventListener('click', closeCodeModal);
+        document.getElementById('btn-copy-html').addEventListener('click', () => copyText(document.getElementById('exported-code-output').textContent, 'Copied index.html'));
+        document.getElementById('btn-copy-deploy').addEventListener('click', () => copyText(document.getElementById('deploy-commands-output').textContent, 'Copied deploy CLI commands'));
+        document.getElementById('btn-download-html').addEventListener('click', () => {
+          const blob = new Blob([compileHTMLDocument()], { type: 'text/html;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a'); a.href = url; a.download = 'index.html';
+          document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
+          showToast('Downloaded index.html');
+        });
+        document.getElementById('btn-legend-toggle').addEventListener('click', (e) => {
+          const hidden = document.getElementById('legend-body').classList.toggle('hidden');
+          e.target.textContent = hidden ? 'show' : 'hide';
+        });
+      }
+
+      function animate(now) {
+        requestAnimationFrame(animate);
+        if (ghostMesh && ghostMesh.visible) ghostMesh.material.opacity = 0.24 + Math.sin(now * 0.006) * 0.1;
+        if (particles) particles.rotation.y = now * 0.00004;
+        if (renderer && scene && camera) renderer.render(scene, camera);
+      }
+
+      window.addEventListener('DOMContentLoaded', () => {
+        buildHotbar(); bindEvents();
+        if (!initThree()) return;
+        if (!loadAutosave()) getPresetBlocks('landing').forEach((b) => state.blocks.set(coordKey(b.x, b.y, b.z), b));
+        rebuildVoxelMeshes();
+        requestAnimationFrame(animate);
+      });
+    })();
+  </script>
+</body>
+</html>

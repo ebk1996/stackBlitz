@@ -1,0 +1,1148 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VoxelOps Studio — Full-Stack 3D DevOps Builder</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Three.js CDN Importmap (with graceful offline fallback handled in script) -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    :root {
+      --ops-accent: #38bdf8;
+      --ops-accent-2: #818cf8;
+      --ops-bg: #050914;
+      --ops-panel: rgba(9, 15, 30, 0.86);
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--ops-bg);
+      color: #f1f5f9;
+      font-family: 'Inter', system-ui, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .glass {
+      background: var(--ops-panel);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    }
+
+    .ops-pill[data-active="true"] {
+      color: #ffffff;
+      border-color: var(--ops-accent);
+      background: color-mix(in srgb, var(--ops-accent) 22%, #0b1326);
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--ops-accent) 55%, transparent);
+    }
+
+    .dock-tab[data-active="true"] {
+      color: #ffffff;
+      border-color: var(--ops-accent);
+      background: color-mix(in srgb, var(--ops-accent) 20%, #0f172a);
+    }
+
+    .slot-active {
+      border-color: var(--ops-accent) !important;
+      box-shadow: 0 0 0 1px var(--ops-accent), 0 0 16px color-mix(in srgb, var(--ops-accent) 35%, transparent);
+      transform: translateY(-2px);
+    }
+
+    .slot-eraser-active {
+      border-color: #f43f5e !important;
+      box-shadow: 0 0 0 1px rgba(244, 63, 94, 0.7), 0 0 16px rgba(244, 63, 94, 0.35);
+      transform: translateY(-2px);
+    }
+
+    .manifest-item[data-active="true"] {
+      border-color: var(--ops-accent);
+      background: color-mix(in srgb, var(--ops-accent) 16%, #0b1326);
+      color: #ffffff;
+    }
+
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.5); }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.32); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--ops-accent); }
+
+    #voxel-canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+    #particle-canvas { pointer-events: none; position: fixed; inset: 0; z-index: 1; }
+  </style>
+</head>
+<body>
+  <!-- Animated Subtle Particle Canvas -->
+  <canvas id="particle-canvas"></canvas>
+
+  <!-- Main Workbench Grid -->
+  <div class="relative z-10 w-full h-full flex flex-col overflow-hidden">
+    <!-- Top Command Bar -->
+    <header class="h-13 shrink-0 glass border-b border-slate-800/80 px-3 py-2 flex items-center justify-between gap-2 flex-wrap">
+      <div class="flex items-center gap-2.5">
+        <button id="btn-toggle-rail" class="font-mono text-xs px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-200 transition" title="Toggle Left Rail">
+          Rail
+        </button>
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full" style="background: var(--ops-accent);"></span>
+          <span class="font-mono font-bold text-sm tracking-wide text-white">VOXELOPS STUDIO</span>
+          <span id="edition-badge" class="font-mono text-[10px] px-1.5 py-0.5 rounded border text-slate-200" style="border-color: var(--ops-accent); background: color-mix(in srgb, var(--ops-accent) 16%, transparent);">BLOCKGRID</span>
+        </div>
+        <span id="cluster-status" class="hidden xl:inline-flex items-center gap-1.5 font-mono text-[11px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 rounded-md">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+          release: v1.0.0 · 0 blocks
+        </span>
+      </div>
+
+      <div class="flex items-center gap-1.5 flex-wrap font-mono text-xs">
+        <button id="btn-preset-stack" class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-200 transition">Full-Stack</button>
+        <button id="btn-preset-edge" class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-200 transition">Edge Landing</button>
+        <button id="btn-undo" class="px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-200 transition" title="Undo (Ctrl+Z)">Undo</button>
+        <button id="btn-redo" class="px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-200 transition" title="Redo (Ctrl+Y)">Redo</button>
+        <button id="btn-reroll-all" class="px-2.5 py-1.5 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/50 text-indigo-100 transition" title="Randomize shapes & CSS seeds">Style Seed</button>
+        <button id="btn-run-pipeline" class="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 font-semibold transition">Deploy Pipeline</button>
+        <button id="btn-toggle-dock" class="px-2.5 py-1.5 rounded-lg border font-semibold transition" style="border-color: var(--ops-accent); background: color-mix(in srgb, var(--ops-accent) 20%, #0f172a);">Dock</button>
+      </div>
+    </header>
+
+    <!-- Toast -->
+    <div id="toast-box" class="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-50 opacity-0 transition-all duration-200 -translate-y-2">
+      <div class="glass rounded-xl px-4 py-2 text-xs font-mono text-white flex items-center gap-2" style="border-color: var(--ops-accent);">
+        <span class="w-2 h-2 rounded-full" style="background: var(--ops-accent);"></span>
+        <span id="toast-text">Ready</span>
+      </div>
+    </div>
+
+    <!-- Workspace Body -->
+    <div class="flex-1 flex min-h-0 overflow-hidden">
+      <!-- Collapsible Left Rail -->
+      <aside id="left-rail" class="w-72 shrink-0 glass border-r border-slate-800/80 flex flex-col overflow-y-auto transition-all duration-200">
+        <div class="p-3 space-y-4">
+          <!-- Editions -->
+          <section class="space-y-1.5">
+            <div class="text-[10px] font-mono uppercase tracking-wider text-slate-400">Edition Theme &amp; Behavior</div>
+            <div id="edition-list" class="grid grid-cols-1 gap-1"></div>
+          </section>
+
+          <!-- Scene Toggles -->
+          <section class="space-y-1.5 border-t border-slate-800/80 pt-3">
+            <div class="text-[10px] font-mono uppercase tracking-wider text-slate-400">Spatial Controls</div>
+            <div class="flex items-center justify-between text-xs font-mono">
+              <span class="text-slate-300">Y-Elevation Pillars</span>
+              <button id="btn-pillars" class="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-emerald-300">ON</button>
+            </div>
+            <div class="flex items-center justify-between text-xs font-mono">
+              <span class="text-slate-300">Orbit Damping</span>
+              <span class="text-slate-400">Active</span>
+            </div>
+          </section>
+
+          <!-- Pipeline Summary -->
+          <section class="space-y-1.5 border-t border-slate-800/80 pt-3">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-mono uppercase tracking-wider text-slate-400">CI/CD Stages</span>
+              <button id="btn-rollback" class="text-[10px] font-mono text-amber-300 hover:underline">Rollback</button>
+            </div>
+            <div id="rail-stages" class="space-y-1 font-mono text-[11px]"></div>
+          </section>
+
+          <!-- Env & Secrets -->
+          <section class="space-y-2 border-t border-slate-800/80 pt-3">
+            <div class="text-[10px] font-mono uppercase tracking-wider text-slate-400">Env &amp; Secrets</div>
+            <div class="space-y-1.5 text-[11px] font-mono">
+              <div>
+                <label class="block text-[9px] text-slate-400">MONGO_URI</label>
+                <input id="env-mongo" type="text" value="mongodb+srv://ops:••••@cluster0.voxel.internal/voxelops" class="w-full bg-slate-950/90 border border-slate-800 rounded px-2 py-1 text-emerald-200 focus:outline-none focus:border-sky-400" />
+              </div>
+              <div>
+                <label class="block text-[9px] text-slate-400">K8S_NAMESPACE</label>
+                <input id="env-ns" type="text" value="voxelops-prod" class="w-full bg-slate-950/90 border border-slate-800 rounded px-2 py-1 text-slate-200 focus:outline-none focus:border-sky-400" />
+              </div>
+              <div>
+                <label class="block text-[9px] text-slate-400">IMAGE_TAG</label>
+                <input id="env-tag" type="text" value="ghcr.io/voxelops/app:v1.0.0" class="w-full bg-slate-950/90 border border-slate-800 rounded px-2 py-1 text-slate-200 focus:outline-none focus:border-sky-400" />
+              </div>
+            </div>
+          </section>
+        </div>
+      </aside>
+
+      <!-- Center Column: 3D Canvas + Hotbar + Inspector + DevOps Dock -->
+      <main class="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
+        <!-- 3D Viewport Area -->
+        <div class="relative flex-1 min-h-[260px] bg-[#040812] overflow-hidden">
+          <canvas id="voxel-canvas"></canvas>
+
+          <!-- Graceful Offline / WebGL Fallback Banner -->
+          <div id="webgl-fallback" class="hidden absolute inset-0 z-20 items-center justify-center p-6 bg-[#050914]/95">
+            <div class="glass rounded-2xl p-5 max-w-md text-center space-y-2 border border-amber-400/40">
+              <div class="font-mono text-sm font-bold text-amber-300">WebGL / CDN Fallback Mode</div>
+              <p class="text-xs text-slate-300">Three.js WebGL could not initialize in this environment. You can still edit routes, run the API/Mongo simulator, and export all Kubernetes &amp; stack manifests.</p>
+            </div>
+          </div>
+
+          <!-- Floating Block Inspector (Top-Right inside Canvas) -->
+          <section class="glass rounded-xl p-2.5 w-72 sm:w-80 absolute top-3 right-3 z-20 space-y-1.5">
+            <div class="flex items-center justify-between text-[10px] font-mono border-b border-slate-800 pb-1">
+              <span class="flex items-center gap-1.5 font-semibold" style="color: var(--ops-accent);">
+                <span id="sel-swatch" class="w-2.5 h-2.5 rounded-sm bg-sky-400 inline-block"></span>
+                <span id="sel-coord">NO BLOCK</span>
+              </span>
+              <span id="hover-readout" class="text-slate-400 truncate max-w-[115px]">Hover: none</span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-1.5">
+              <div>
+                <label class="block text-[9px] font-mono text-slate-400">LABEL</label>
+                <input id="inp-label" type="text" class="w-full bg-slate-950/90 border border-slate-800 rounded px-2 py-1 text-xs" />
+              </div>
+              <div>
+                <label class="block text-[9px] font-mono text-slate-400">SHAPE</label>
+                <select id="inp-shape" class="w-full bg-slate-950/90 border border-slate-800 rounded px-2 py-1 text-xs font-mono">
+                  <option value="box">box</option>
+                  <option value="sphere">sphere</option>
+                  <option value="cylinder">cylinder</option>
+                  <option value="cone">cone</option>
+                  <option value="torus">torus</option>
+                  <option value="octahedron">octahedron</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-[9px] font-mono text-slate-400">SUBTEXT</label>
+              <input id="inp-subtext" type="text" class="w-full bg-slate-950/90 border border-slate-800 rounded px-2 py-1 text-xs" />
+            </div>
+
+            <div class="grid grid-cols-3 gap-1.5">
+              <div>
+                <label class="block text-[9px] font-mono text-slate-400">METHOD</label>
+                <select id="inp-method" class="w-full bg-slate-950/90 border border-slate-800 rounded px-1.5 py-1 text-[11px] font-mono">
+                  <option value="GET">GET</option>
+                  <option value="POST">POST</option>
+                  <option value="DELETE">DELETE</option>
+                  <option value="UI">UI</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[9px] font-mono text-slate-400">ROUTE</label>
+                <input id="inp-route" type="text" class="w-full bg-slate-950/90 border border-slate-800 rounded px-1.5 py-1 text-[11px] font-mono" />
+              </div>
+              <div>
+                <label class="block text-[9px] font-mono text-slate-400">REPLICAS</label>
+                <input id="inp-replicas" type="number" min="1" max="12" value="1" class="w-full bg-slate-950/90 border border-slate-800 rounded px-1.5 py-1 text-[11px] font-mono" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-1.5">
+              <div>
+                <label class="block text-[9px] font-mono text-slate-400">MONGO COLLECTION</label>
+                <input id="inp-collection" type="text" class="w-full bg-slate-950/90 border border-slate-800 rounded px-1.5 py-1 text-[11px] font-mono text-emerald-200" />
+              </div>
+              <div>
+                <label class="block text-[9px] font-mono text-slate-400">DOC JSON</label>
+                <input id="inp-docjson" type="text" class="w-full bg-slate-950/90 border border-slate-800 rounded px-1.5 py-1 text-[11px] font-mono text-sky-200" />
+              </div>
+            </div>
+
+            <div class="flex gap-1.5 pt-0.5">
+              <button id="btn-apply-inspector" class="flex-1 font-mono text-[11px] py-1 rounded border font-semibold transition" style="border-color: var(--ops-accent); background: color-mix(in srgb, var(--ops-accent) 22%, #0f172a);">Apply</button>
+              <button id="btn-reroll-selected" class="font-mono text-[11px] px-2.5 py-1 rounded bg-indigo-500/20 border border-indigo-400/40 text-indigo-100">Re-Roll</button>
+            </div>
+          </section>
+
+          <!-- Bottom-Centered Hotbar -->
+          <nav class="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-[96%]">
+            <div class="glass rounded-xl p-1.5 flex items-center gap-1 overflow-x-auto">
+              <div id="hotbar-slots" class="flex items-center gap-1"></div>
+              <div class="h-9 w-px bg-slate-800 mx-0.5 shrink-0"></div>
+              <button id="btn-eraser" class="hotbar-slot shrink-0 px-2.5 h-11 rounded-lg bg-slate-950/90 border border-slate-800 font-mono text-[10px] text-rose-300 flex items-center gap-1 transition">
+                <span>X</span><span>ERASE</span>
+              </button>
+            </div>
+          </nav>
+        </div>
+
+        <!-- Bottom DevOps Dock -->
+        <section id="devops-dock" class="h-[310px] shrink-0 glass border-t border-slate-800/90 flex flex-col min-h-0">
+          <div class="px-3 py-1.5 border-b border-slate-800/80 flex items-center justify-between gap-2 flex-wrap bg-slate-950/60">
+            <div class="flex items-center gap-1 font-mono text-[11px] flex-wrap">
+              <button data-dock="pipeline" class="dock-tab px-2.5 py-1 rounded-lg border border-slate-800 text-slate-300 transition" data-active="true">Topology &amp; CI/CD</button>
+              <button data-dock="simulator" class="dock-tab px-2.5 py-1 rounded-lg border border-slate-800 text-slate-300 transition">Live App &amp; API Sim</button>
+              <button data-dock="manifests" class="dock-tab px-2.5 py-1 rounded-lg border border-slate-800 text-slate-300 transition">Infrastructure &amp; Manifests</button>
+              <button data-dock="schema" class="dock-tab px-2.5 py-1 rounded-lg border border-slate-800 text-slate-300 transition">Schema &amp; Route Compiler</button>
+            </div>
+            <div class="font-mono text-[10px] text-slate-400">
+              Click 3D faces to stack · Right-Click/Alt to erase · Ctrl+Z/Y Undo/Redo
+            </div>
+          </div>
+
+          <div class="flex-1 min-h-0 overflow-hidden">
+            <!-- Tab 1: Topology & CI/CD Pipeline -->
+            <div id="dock-pipeline" class="h-full p-3 grid grid-cols-1 lg:grid-cols-12 gap-3 overflow-auto">
+              <div class="lg:col-span-7 flex flex-col justify-between gap-2">
+                <div id="dag-nodes" class="grid grid-cols-2 sm:grid-cols-3 gap-2 font-mono text-xs"></div>
+                <div class="flex items-center justify-between gap-2 bg-slate-950/80 border border-slate-800 rounded-lg px-3 py-2 font-mono text-[11px]">
+                  <span id="release-history" class="text-slate-300 truncate">Releases: v1.0.0 (active)</span>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <button id="btn-dag-run" class="px-2.5 py-1 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-200">Run DAG</button>
+                    <button id="btn-dag-rollback" class="px-2.5 py-1 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200">Rollback</button>
+                  </div>
+                </div>
+              </div>
+              <pre id="pipeline-logs" class="lg:col-span-5 bg-[#03060e] border border-slate-800 rounded-lg p-2.5 font-mono text-[11px] text-emerald-200/95 overflow-auto leading-relaxed"></pre>
+            </div>
+
+            <!-- Tab 2: Live App & API Simulator -->
+            <div id="dock-simulator" class="hidden h-full p-3 grid grid-cols-1 lg:grid-cols-12 gap-3 overflow-hidden">
+              <div class="lg:col-span-7 flex flex-col min-h-0 bg-slate-950/80 border border-slate-800 rounded-lg overflow-hidden">
+                <div class="px-2.5 py-1.5 border-b border-slate-800 flex items-center justify-between font-mono text-[10px]">
+                  <span class="text-slate-300">Compiled UI Preview</span>
+                  <div class="flex items-center gap-1">
+                    <button data-vp="100%" class="vp-btn px-2 py-0.5 rounded bg-slate-800 text-white">Desktop</button>
+                    <button data-vp="68%" class="vp-btn px-2 py-0.5 rounded bg-slate-900 text-slate-400">Tablet</button>
+                    <button data-vp="380px" class="vp-btn px-2 py-0.5 rounded bg-slate-900 text-slate-400">Mobile</button>
+                  </div>
+                </div>
+                <div class="flex-1 bg-[#04070f] p-2 flex justify-center overflow-auto">
+                  <div id="sim-frame-box" class="w-full h-full transition-all duration-200">
+                    <iframe id="sim-iframe" sandbox="allow-same-origin" class="w-full h-full rounded border border-slate-800 bg-slate-950"></iframe>
+                  </div>
+                </div>
+              </div>
+
+              <div class="lg:col-span-5 flex flex-col min-h-0 gap-2 font-mono text-[11px]">
+                <div class="flex items-center justify-between gap-2 bg-slate-950/80 border border-slate-800 rounded-lg px-2.5 py-1.5">
+                  <label class="text-slate-300">K8s Replicas: <span id="replica-readout" class="text-sky-300">2</span></label>
+                  <input id="replica-slider" type="range" min="1" max="8" value="2" class="w-28 accent-sky-400" />
+                  <span id="latency-readout" class="text-emerald-300">14ms · 200</span>
+                </div>
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <button id="api-get" class="px-2.5 py-1 rounded bg-sky-500/20 border border-sky-400/40 text-sky-200">GET /api/items</button>
+                  <button id="api-post" class="px-2.5 py-1 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-200">POST /api/items</button>
+                  <button id="api-delete" class="px-2.5 py-1 rounded bg-rose-500/20 border border-rose-400/40 text-rose-200">DELETE last</button>
+                </div>
+                <pre id="api-output" class="flex-1 bg-[#03060e] border border-slate-800 rounded-lg p-2.5 text-emerald-200 overflow-auto leading-relaxed"></pre>
+              </div>
+            </div>
+
+            <!-- Tab 3: Infrastructure & Manifests -->
+            <div id="dock-manifests" class="hidden h-full grid grid-cols-1 md:grid-cols-12 min-h-0">
+              <div id="manifest-tree" class="md:col-span-3 border-r border-slate-800 p-2 space-y-1 overflow-auto font-mono text-[11px] bg-slate-950/60"></div>
+              <div class="md:col-span-9 flex flex-col min-h-0">
+                <div class="px-3 py-1.5 border-b border-slate-800 flex items-center justify-between font-mono text-[11px] bg-slate-950/80">
+                  <span id="manifest-filename" class="text-sky-300">index.html</span>
+                  <div class="flex items-center gap-1.5">
+                    <button id="btn-copy-manifest" class="px-2.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-200">Copy</button>
+                    <button id="btn-download-manifest" class="px-2.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/40 text-sky-100">Download</button>
+                  </div>
+                </div>
+                <pre class="flex-1 overflow-auto p-3 font-mono text-[11px] text-sky-100 bg-[#03060e] leading-relaxed"><code id="manifest-code"></code></pre>
+              </div>
+            </div>
+
+            <!-- Tab 4: Schema & Route Compiler -->
+            <div id="dock-schema" class="hidden h-full p-3 grid grid-cols-1 lg:grid-cols-12 gap-3 overflow-auto">
+              <div class="lg:col-span-8 overflow-auto border border-slate-800 rounded-lg bg-slate-950/80">
+                <table class="w-full text-left font-mono text-[11px]">
+                  <thead class="bg-slate-900/90 text-slate-400 border-b border-slate-800">
+                    <tr>
+                      <th class="py-1.5 px-2.5">Method</th>
+                      <th class="py-1.5 px-2.5">Route</th>
+                      <th class="py-1.5 px-2.5">Mongo Collection</th>
+                      <th class="py-1.5 px-2.5">Shape</th>
+                      <th class="py-1.5 px-2.5">Audit</th>
+                    </tr>
+                  </thead>
+                  <tbody id="route-table-body" class="divide-y divide-slate-800/70"></tbody>
+                </table>
+              </div>
+              <div class="lg:col-span-4 bg-slate-950/80 border border-slate-800 rounded-lg p-3 font-mono text-[11px] space-y-1.5 overflow-auto">
+                <div class="text-amber-300 font-semibold">Production Readiness Audit</div>
+                <div id="audit-summary" class="text-slate-300 space-y-1"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // =========================================================================
+    // 1. EDITIONS, BLOCK TYPES & STATE
+    // =========================================================================
+    const EDITIONS = [
+      { id: 'blockgrid',   name: 'BlockGrid',   accent: '#38bdf8', bg: 0x050a16, grid: 0x38bdf8, pillars: true },
+      { id: 'cubecrafted', name: 'CubeCrafted', accent: '#f59e0b', bg: 0x130e09, grid: 0xf59e0b, pillars: false },
+      { id: 'stackweb',    name: 'StackWeb',    accent: '#a78bfa', bg: 0x0b0618, grid: 0xa78bfa, pillars: true },
+      { id: 'gridcraft',   name: 'GridCraft',   accent: '#22d3ee', bg: 0x04121d, grid: 0x22d3ee, pillars: false },
+      { id: 'domblocks',   name: 'DOMBlocks',   accent: '#34d399', bg: 0x050d0a, grid: 0x34d399, pillars: true }
+    ];
+
+    const BLOCK_TYPES = [
+      { id: 'nav',    key: '1', short: 'NAV',   color: '#38bdf8', method: 'UI',     route: '/',            col: 'ui_bands' },
+      { id: 'hero',   key: '2', short: 'HERO',  color: '#818cf8', method: 'UI',     route: '/hero',        col: 'ui_bands' },
+      { id: 'card',   key: '3', short: 'CARD',  color: '#34d399', method: 'GET',    route: '/api/items',   col: 'items' },
+      { id: 'cta',    key: '4', short: 'CTA',   color: '#fbbf24', method: 'POST',   route: '/api/actions', col: 'events' },
+      { id: 'footer', key: '5', short: 'FOOT',  color: '#94a3b8', method: 'UI',     route: '/healthz',     col: 'meta' },
+      { id: 'api',    key: '6', short: 'API',   color: '#22d3ee', method: 'GET',    route: '/api/v1/jobs', col: 'jobs' },
+      { id: 'mongo',  key: '7', short: 'MONGO', color: '#10b981', method: 'POST',   route: '/api/docs',    col: 'documents' },
+      { id: 'k8spod', key: '8', short: 'K8S',   color: '#60a5fa', method: 'DELETE', route: '/ops/pods/id', col: 'workloads' }
+    ];
+    const BLOCK_MAP = Object.fromEntries(BLOCK_TYPES.map((b) => [b.id, b]));
+    const SHAPES = ['box', 'sphere', 'cylinder', 'cone', 'torus', 'octahedron'];
+    const PALETTES = [
+      ['#38bdf8', '#818cf8', '#34d399', '#fbbf24'],
+      ['#f59e0b', '#fbbf24', '#34d399', '#22d3ee'],
+      ['#a78bfa', '#f472b6', '#38bdf8', '#4ade80']
+    ];
+    const PIPELINE_STAGES = ['build', 'test', 'sec-scan', 'containerize', 'mongo-migrate', 'k8s-rollout'];
+    const STORAGE_KEY = 'voxelops_studio_v1';
+
+    const state = {
+      edition: 'blockgrid',
+      blocks: new Map(),
+      undoStack: [],
+      redoStack: [],
+      selectedType: 'api',
+      eraserMode: false,
+      selectedCoord: null,
+      hovered: null,
+      showPillars: true,
+      paletteIdx: 0,
+      activeDock: 'pipeline',
+      activeManifest: 'index.html',
+      replicas: 2,
+      releases: ['v1.0.0'],
+      stageStatus: Object.fromEntries(PIPELINE_STAGES.map((s) => [s, 'ready'])),
+      pipelineLogs: ['[ops] VoxelOps Studio ready. Click "Run DAG" to execute CI/CD pipeline.'],
+      mongoItems: [
+        { _id: 'doc_101', route: '/api/items', title: 'Edge Gateway', status: 'indexed' },
+        { _id: 'doc_102', route: '/api/docs', title: 'Mongoose Schema', status: 'synced' }
+      ]
+    };
+
+    const keyOf = (x, y, z) => `${x},${y},${z}`;
+    const rand = (a) => a[Math.floor(Math.random() * a.length)];
+    const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+    function cloneBlocks() { return Array.from(state.blocks.values()).map((b) => ({ ...b })); }
+    function pushUndo() { state.undoStack.push(cloneBlocks()); if (state.undoStack.length > 40) state.undoStack.shift(); state.redoStack = []; }
+
+    function undo() {
+      if (!state.undoStack.length) return toast('Nothing to undo');
+      state.redoStack.push(cloneBlocks());
+      const prev = state.undoStack.pop();
+      state.blocks.clear(); prev.forEach((b) => state.blocks.set(keyOf(b.x, b.y, b.z), b));
+      rebuildMeshes(); syncInspector(); refreshAllDocks(); toast('Undid change');
+    }
+    function redo() {
+      if (!state.redoStack.length) return toast('Nothing to redo');
+      state.undoStack.push(cloneBlocks());
+      const next = state.redoStack.pop();
+      state.blocks.clear(); next.forEach((b) => state.blocks.set(keyOf(b.x, b.y, b.z), b));
+      rebuildMeshes(); syncInspector(); refreshAllDocks(); toast('Redid change');
+    }
+
+    function getPreset(name) {
+      const add = (x, y, z, type, label, subtext, shape, method, route, col, replicas = 1) => ({
+        x, y, z, type,
+        label: label || BLOCK_MAP[type].short,
+        subtext: subtext || `${type.toUpperCase()} service node`,
+        shape: shape || 'box',
+        accent: BLOCK_MAP[type].color,
+        method: method || BLOCK_MAP[type].method,
+        route: route || BLOCK_MAP[type].route,
+        collection: col || BLOCK_MAP[type].col,
+        replicas,
+        docJson: '{"ok":true,"indexed":true}'
+      });
+      if (name === 'edge') {
+        return [
+          add(0, 1, -2, 'nav', 'EdgeOps', 'Global CDN & Ingress', 'cylinder', 'UI', '/', 'ui_bands', 2),
+          add(-1, 2, -1, 'hero', 'Zero-Cold-Start', 'Voxel layout to static edge', 'box', 'UI', '/hero', 'ui_bands', 2),
+          add(1, 2, -1, 'cta', 'Deploy Now', 'Promote release canary', 'sphere', 'POST', '/api/deploy', 'events', 1),
+          add(0, 0, 2, 'footer', '© 2026 VoxelOps', 'healthz: ok', 'box', 'GET', '/healthz', 'meta', 1)
+        ];
+      }
+      return [
+        add(0, 1, -2, 'nav', 'VoxelOps', 'Ingress · API · Mongo · K8s', 'cylinder', 'UI', '/', 'ui_bands', 2),
+        add(-1, 2, -1, 'hero', 'Control Plane', 'Spatial full-stack architecture', 'box', 'UI', '/hero', 'ui_bands', 2),
+        add(-2, 1, 0, 'card', 'Catalog UI', 'Cards & responsive bands', 'sphere', 'GET', '/api/items', 'items', 2),
+        add(0, 1, 0, 'api', 'Express API', 'Validated REST + /readyz', 'octahedron', 'GET', '/api/v1/jobs', 'jobs', 3),
+        add(2, 1, 0, 'mongo', 'MongoDB', 'Replica set + TTL index', 'cylinder', 'POST', '/api/docs', 'documents', 3),
+        add(0, 2, 1, 'k8spod', 'K8s Pod', 'HPA + NetworkPolicy', 'cone', 'DELETE', '/ops/pods/id', 'workloads', 2),
+        add(0, 0, 2, 'footer', 'Observability', 'Prometheus + /healthz', 'box', 'GET', '/healthz', 'meta', 1)
+      ];
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          edition: state.edition,
+          paletteIdx: state.paletteIdx,
+          replicas: state.replicas,
+          releases: state.releases,
+          blocks: cloneBlocks()
+        }));
+      } catch (e) {}
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return false;
+        const d = JSON.parse(raw);
+        if (!d || !Array.isArray(d.blocks) || !d.blocks.length) return false;
+        state.edition = d.edition || 'blockgrid';
+        state.paletteIdx = Number(d.paletteIdx) || 0;
+        state.replicas = Number(d.replicas) || 2;
+        state.releases = Array.isArray(d.releases) && d.releases.length ? d.releases : ['v1.0.0'];
+        state.blocks.clear();
+        d.blocks.forEach((b) => state.blocks.set(keyOf(b.x, b.y, b.z), b));
+        return true;
+      } catch (e) { return false; }
+    }
+
+    // =========================================================================
+    // 2. SUBTLE ANIMATED PARTICLE CANVAS
+    // =========================================================================
+    const pCanvas = document.getElementById('particle-canvas');
+    const pCtx = pCanvas.getContext('2d');
+    const pts = Array.from({ length: 48 }, () => ({
+      x: Math.random() * innerWidth,
+      y: Math.random() * innerHeight,
+      vx: (Math.random() - 0.5) * 0.25,
+      vy: (Math.random() - 0.5) * 0.25,
+      r: Math.random() * 1.6 + 0.5
+    }));
+    function resizeParticles() { pCanvas.width = innerWidth; pCanvas.height = innerHeight; }
+    resizeParticles();
+    window.addEventListener('resize', resizeParticles);
+
+    function stepParticles() {
+      pCtx.clearRect(0, 0, pCanvas.width, pCanvas.height);
+      const accent = getComputedStyle(document.body).getPropertyValue('--ops-accent').trim() || '#38bdf8';
+      pCtx.fillStyle = accent;
+      pts.forEach((pt) => {
+        pt.x += pt.vx; pt.y += pt.vy;
+        if (pt.x < 0) pt.x = pCanvas.width;
+        if (pt.x > pCanvas.width) pt.x = 0;
+        if (pt.y < 0) pt.y = pCanvas.height;
+        if (pt.y > pCanvas.height) pt.y = 0;
+        pCtx.globalAlpha = 0.22;
+        pCtx.beginPath();
+        pCtx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+        pCtx.fill();
+      });
+      pCtx.globalAlpha = 1;
+    }
+
+    // =========================================================================
+    // 3. THREE.JS SCENE WITH GRACEFUL FALLBACK
+    // =========================================================================
+    const canvas = document.getElementById('voxel-canvas');
+    let renderer, scene, camera, controls, gridHelper, floorMesh, voxelGroup, ghostMesh, hoverWire;
+    let webglReady = false;
+
+    const geometries = {
+      box:        new THREE.BoxGeometry(0.92, 0.92, 0.92),
+      sphere:     new THREE.SphereGeometry(0.49, 24, 18),
+      cylinder:   new THREE.CylinderGeometry(0.46, 0.46, 0.92, 24),
+      cone:       new THREE.ConeGeometry(0.49, 0.96, 20),
+      torus:      new THREE.TorusGeometry(0.35, 0.16, 14, 28),
+      octahedron: new THREE.OctahedronGeometry(0.54, 0)
+    };
+
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+      renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+      renderer.setSize(canvas.clientWidth || innerWidth, canvas.clientHeight || innerHeight, false);
+
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x050a16);
+      scene.fog = new THREE.FogExp2(0x050a16, 0.02);
+
+      camera = new THREE.PerspectiveCamera(50, (canvas.clientWidth || innerWidth) / (canvas.clientHeight || innerHeight), 0.1, 200);
+      camera.position.set(8.5, 7.2, 11.5);
+
+      controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.target.set(0, 1, 0.4);
+      controls.maxPolarAngle = Math.PI * 0.49;
+
+      scene.add(new THREE.HemisphereLight(0x93c5fd, 0x090d16, 1.05));
+      const dl = new THREE.DirectionalLight(0xffffff, 1.15);
+      dl.position.set(12, 20, 14);
+      scene.add(dl);
+
+      gridHelper = new THREE.GridHelper(22, 22, 0x38bdf8, 0x1e293b);
+      gridHelper.position.y = -0.5;
+      scene.add(gridHelper);
+
+      floorMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(22, 22).rotateX(-Math.PI / 2),
+        new THREE.MeshStandardMaterial({ color: 0x080f1e, roughness: 0.9, transparent: true, opacity: 0.72 })
+      );
+      floorMesh.position.y = -0.505;
+      floorMesh.userData.isFloor = true;
+      scene.add(floorMesh);
+
+      voxelGroup = new THREE.Group();
+      scene.add(voxelGroup);
+
+      ghostMesh = new THREE.Mesh(geometries.box, new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.28, depthWrite: false }));
+      ghostMesh.visible = false;
+      scene.add(ghostMesh);
+
+      hoverWire = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.03, 1.03, 1.03)), new THREE.LineBasicMaterial({ color: 0x38bdf8 }));
+      hoverWire.visible = false;
+      scene.add(hoverWire);
+
+      webglReady = true;
+    } catch (err) {
+      document.getElementById('webgl-fallback').classList.remove('hidden');
+      document.getElementById('webgl-fallback').classList.add('flex');
+    }
+
+    function toast(msg) {
+      const box = document.getElementById('toast-box');
+      document.getElementById('toast-text').textContent = msg;
+      box.classList.remove('opacity-0', '-translate-y-2');
+      box.classList.add('opacity-100', 'translate-y-0');
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => { box.classList.remove('opacity-100', 'translate-y-0'); box.classList.add('opacity-0', '-translate-y-2'); }, 2000);
+    }
+
+    function applyEdition() {
+      const ed = EDITIONS.find((e) => e.id === state.edition) || EDITIONS[0];
+      document.body.style.setProperty('--ops-accent', ed.accent);
+      document.getElementById('edition-badge').textContent = ed.name.toUpperCase();
+      state.showPillars = ed.pillars;
+      document.getElementById('btn-pillars').textContent = state.showPillars ? 'ON' : 'OFF';
+      if (webglReady) {
+        scene.background = new THREE.Color(ed.bg);
+        scene.fog = new THREE.FogExp2(ed.bg, 0.02);
+        gridHelper.material.color.setHex(ed.grid);
+      }
+      document.querySelectorAll('.ops-pill').forEach((b) => { b.dataset.active = String(b.dataset.edition === ed.id); });
+      rebuildMeshes();
+      refreshAllDocks();
+    }
+
+    function rebuildMeshes() {
+      if (!webglReady) { saveState(); updateClusterStatus(); return; }
+      while (voxelGroup.children.length) voxelGroup.remove(voxelGroup.children[0]);
+      state.blocks.forEach((b) => {
+        const mesh = new THREE.Mesh(
+          geometries[b.shape] || geometries.box,
+          new THREE.MeshStandardMaterial({ color: new THREE.Color(b.accent), roughness: 0.36, metalness: 0.22 })
+        );
+        mesh.position.set(b.x, b.y, b.z);
+        mesh.userData.coord = { x: b.x, y: b.y, z: b.z };
+        voxelGroup.add(mesh);
+
+        if (state.showPillars && b.y > 0) {
+          const pillar = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.055, 0.055, b.y, 8),
+            new THREE.MeshBasicMaterial({ color: 0xa78bfa, transparent: true, opacity: 0.42 })
+          );
+          pillar.position.set(b.x, b.y / 2 - 0.45, b.z);
+          voxelGroup.add(pillar);
+        }
+
+        if (state.selectedCoord && state.selectedCoord.x === b.x && state.selectedCoord.y === b.y && state.selectedCoord.z === b.z) {
+          const ring = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.04, 1.04, 1.04)), new THREE.LineBasicMaterial({ color: 0xffffff }));
+          ring.position.set(b.x, b.y, b.z);
+          voxelGroup.add(ring);
+        }
+      });
+      saveState();
+      updateClusterStatus();
+    }
+
+    function updateClusterStatus() {
+      const latest = state.releases[state.releases.length - 1] || 'v1.0.0';
+      document.getElementById('cluster-status').innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>release: ${latest} · ${state.blocks.size} blocks`;
+    }
+
+    function syncInspector() {
+      const c = state.selectedCoord;
+      if (!c) {
+        document.getElementById('sel-coord').textContent = 'NO BLOCK';
+        document.getElementById('inp-label').value = '';
+        document.getElementById('inp-subtext').value = '';
+        document.getElementById('inp-route').value = '';
+        document.getElementById('inp-collection').value = '';
+        document.getElementById('inp-docjson').value = '';
+        return;
+      }
+      const b = state.blocks.get(keyOf(c.x, c.y, c.z));
+      if (!b) return;
+      document.getElementById('sel-coord').textContent = `${BLOCK_MAP[b.type].short} (${b.x},${b.y},${b.z})`;
+      document.getElementById('sel-swatch').style.backgroundColor = b.accent;
+      document.getElementById('inp-label').value = b.label;
+      document.getElementById('inp-subtext').value = b.subtext;
+      document.getElementById('inp-shape').value = b.shape;
+      document.getElementById('inp-method').value = b.method;
+      document.getElementById('inp-route').value = b.route;
+      document.getElementById('inp-replicas').value = b.replicas || 1;
+      document.getElementById('inp-collection').value = b.collection;
+      document.getElementById('inp-docjson').value = b.docJson || '{}';
+    }
+
+    // Raycasting
+    const raycaster = new THREE.Raycaster();
+    const ndc = new THREE.Vector2(-9, -9);
+    function updateRaycast() {
+      if (!webglReady) return;
+      raycaster.setFromCamera(ndc, camera);
+      const targets = voxelGroup.children.filter((o) => o.userData && o.userData.coord);
+      targets.push(floorMesh);
+      const hits = raycaster.intersectObjects(targets, false);
+      const hoverEl = document.getElementById('hover-readout');
+      if (!hits.length) { state.hovered = null; ghostMesh.visible = false; hoverWire.visible = false; hoverEl.textContent = 'Hover: none'; return; }
+      const h = hits[0];
+      if (h.object.userData.isFloor) {
+        const x = Math.round(h.point.x), z = Math.round(h.point.z);
+        state.hovered = { hit: null, place: { x, y: 0, z } };
+        hoverWire.visible = false;
+        ghostMesh.visible = !state.eraserMode && Math.abs(x) <= 10 && Math.abs(z) <= 10;
+        ghostMesh.position.set(x, 0, z);
+        hoverEl.textContent = `Floor (${x},0,${z})`;
+        return;
+      }
+      const coord = h.object.userData.coord;
+      const n = h.face ? h.face.normal : { x: 0, y: 1, z: 0 };
+      const place = { x: coord.x + Math.round(n.x), y: Math.max(0, coord.y + Math.round(n.y)), z: coord.z + Math.round(n.z) };
+      state.hovered = { hit: coord, place };
+      hoverWire.position.set(coord.x, coord.y, coord.z);
+      hoverWire.material.color.set(state.eraserMode ? 0xf43f5e : 0x38bdf8);
+      hoverWire.visible = true;
+      ghostMesh.visible = !state.eraserMode;
+      ghostMesh.position.set(place.x, place.y, place.z);
+      hoverEl.textContent = `(${coord.x},${coord.y},${coord.z})`;
+    }
+
+    let downPos = { x: 0, y: 0 };
+    canvas.addEventListener('pointerdown', (e) => { downPos = { x: e.clientX, y: e.clientY }; });
+    canvas.addEventListener('pointermove', (e) => {
+      const r = canvas.getBoundingClientRect();
+      ndc.x = ((e.clientX - r.left) / r.width) * 2 - 1;
+      ndc.y = -((e.clientY - r.top) / r.height) * 2 + 1;
+      updateRaycast();
+    });
+    canvas.addEventListener('pointerup', (e) => {
+      if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 5) return;
+      updateRaycast();
+      if (!state.hovered) return;
+      if (e.button === 2 || e.altKey || state.eraserMode) {
+        if (state.hovered.hit) {
+          pushUndo();
+          const { x, y, z } = state.hovered.hit;
+          state.blocks.delete(keyOf(x, y, z));
+          state.selectedCoord = null;
+          rebuildMeshes(); syncInspector(); refreshAllDocks();
+        }
+        return;
+      }
+      if (state.hovered.hit) { state.selectedCoord = { ...state.hovered.hit }; syncInspector(); }
+      const p = state.hovered.place;
+      if (p && Math.abs(p.x) <= 10 && Math.abs(p.z) <= 10 && p.y <= 10 && !state.blocks.has(keyOf(p.x, p.y, p.z))) {
+        pushUndo();
+        const def = BLOCK_MAP[state.selectedType];
+        state.blocks.set(keyOf(p.x, p.y, p.z), {
+          x: p.x, y: p.y, z: p.z, type: def.id,
+          label: def.short, subtext: `${def.short} node`,
+          shape: rand(SHAPES), accent: def.color,
+          method: def.method, route: def.route, collection: def.col,
+          replicas: 1, docJson: '{"ok":true}'
+        });
+        state.selectedCoord = { x: p.x, y: p.y, z: p.z };
+        rebuildMeshes(); syncInspector(); refreshAllDocks();
+      } else {
+        rebuildMeshes();
+      }
+    });
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    // =========================================================================
+    // 4. GENERATORS (HTML, REACT, EXPRESS+MONGO, FLASK, DOCKER, COMPOSE, K8S)
+    // =========================================================================
+    function shapeCSS(shape, accent) {
+      if (shape === 'sphere') return `border-radius:9999px;border:1px solid ${accent};`;
+      if (shape === 'cylinder') return `border-radius:24px;border-left:4px solid ${accent};border-right:4px solid ${accent};`;
+      if (shape === 'cone') return `border-radius:10px;clip-path:polygon(5% 0%,95% 0%,100% 100%,0% 100%);`;
+      if (shape === 'torus') return `border-radius:20px;border:2px solid ${accent};box-shadow:0 0 14px ${accent}33;`;
+      if (shape === 'octahedron') return `border-radius:4px;clip-path:polygon(4% 0%,96% 0%,100% 50%,96% 100%,4% 100%,0% 50%);`;
+      return `border-radius:12px;border:1px solid ${accent}88;`;
+    }
+
+    function buildManifests() {
+      const blocks = cloneBlocks();
+      const ns = document.getElementById('env-ns').value.trim() || 'voxelops-prod';
+      const tag = document.getElementById('env-tag').value.trim() || 'ghcr.io/voxelops/app:v1.0.0';
+      const replicas = Math.max(state.replicas, blocks.filter((b) => b.type === 'k8spod').length || 1);
+
+      const cards = blocks.map((b) => `    <article style="${shapeCSS(b.shape, b.accent)};background:#0f172a;padding:1rem;z-index:${b.y + 1}">
+      <small style="color:${b.accent};font-family:monospace">${esc(b.method)} ${esc(b.route)}</small>
+      <h3>${esc(b.label)}</h3>
+      <p>${esc(b.subtext)}</p>
+    </article>`).join('\n');
+
+      const indexHtml = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/><title>VoxelOps App</title><style>body{font-family:Inter,system-ui,sans-serif;background:#050914;color:#f1f5f9;padding:1.5rem}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:1rem;max-width:1040px;margin:0 auto}</style></head><body><main class="grid">\n${cards}\n</main></body></html>`;
+
+      const generatedAppJsx = `import React from 'react';\nexport const BLOCKS = ${JSON.stringify(blocks, null, 2)};\nexport default function GeneratedApp() {\n  return (\n    <main className="min-h-screen bg-[#050914] text-slate-100 p-6 grid grid-cols-1 md:grid-cols-3 gap-4">\n      {BLOCKS.map((b, i) => (\n        <article key={i} style={{ zIndex: b.y + 1, borderColor: b.accent }} className="p-4 rounded-xl border bg-slate-900">\n          <span className="font-mono text-xs">{b.method} {b.route}</span>\n          <h3 className="font-semibold mt-1">{b.label}</h3>\n          <p className="text-sm text-slate-400">{b.subtext}</p>\n        </article>\n      ))}\n    </main>\n  );\n}`;
+
+      const serverJs = `const express = require('express');\nconst mongoose = require('mongoose');\nconst app = express().use(express.json());\n\nconst ItemSchema = new mongoose.Schema({\n  route: { type: String, required: true, index: true },\n  collectionName: { type: String, default: 'items', index: true },\n  payload: { type: mongoose.Schema.Types.Mixed, default: {} }\n}, { timestamps: true });\n\nconst Item = mongoose.model('Item', ItemSchema);\n\napp.get('/healthz', (_, res) => res.json({ status: 'ok' }));\napp.get('/readyz', async (_, res) => {\n  const ok = mongoose.connection.readyState === 1;\n  res.status(ok ? 200 : 503).json({ ready: ok });\n});\napp.get('/api/items', async (_, res) => res.json(await Item.find().limit(100)));\napp.post('/api/items', async (req, res) => {\n  if (!req.body?.route) return res.status(400).json({ error: 'route required' });\n  res.status(201).json(await Item.create(req.body));\n});\n\nconst PORT = process.env.PORT || 4000;\nmongoose.connect(process.env.MONGO_URI || 'mongodb://mongo:27017/voxelops')\n  .then(() => app.listen(PORT, () => console.log('API on', PORT)));`;
+
+      const appPy = `from flask import Flask, jsonify, request\nimport os\n\napp = Flask(__name__)\nITEMS = ${JSON.stringify(blocks.slice(0, 5), null, 2)}\n\n@app.get("/healthz")\ndef healthz(): return jsonify({"status": "ok"})\n\n@app.get("/api/items")\ndef list_items(): return jsonify({"count": len(ITEMS), "items": ITEMS})\n\n@app.post("/api/items")\ndef create_item():\n    body = request.get_json(force=True) or {}\n    ITEMS.append(body)\n    return jsonify({"created": body}), 201\n\nif __name__ == "__main__":\n    app.run(host="0.0.0.0", port=int(os.getenv("PORT", "5000")))`;
+
+      const dockerfile = `# syntax=docker/dockerfile:1\nFROM node:20-alpine AS builder\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci --omit=dev || true\nCOPY . .\n\nFROM node:20-alpine AS runtime\nWORKDIR /app\nUSER node\nCOPY --from=builder /app /app\nEXPOSE 4000\nCMD ["node", "server.js"]`;
+
+      const dockerCompose = `services:\n  api:\n    build: .\n    ports:\n      - "4000:4000"\n    environment:\n      - MONGO_URI=mongodb://mongo:27017/voxelops\n    depends_on:\n      - mongo\n  mongo:\n    image: mongo:7\n    ports:\n      - "27017:27017"\n    volumes:\n      - mongo_data:/data/db\nvolumes:\n  mongo_data:`;
+
+      const k8sDeployment = `apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: voxelops-api\n  namespace: ${ns}\nspec:\n  replicas: ${replicas}\n  selector:\n    matchLabels: { app: voxelops-api }\n  template:\n    metadata:\n      labels: { app: voxelops-api }\n    spec:\n      containers:\n        - name: api\n          image: ${tag}\n          ports: [{ containerPort: 4000 }]\n          resources:\n            requests: { cpu: "100m", memory: "128Mi" }\n            limits: { cpu: "500m", memory: "512Mi" }\n          livenessProbe:\n            httpGet: { path: /healthz, port: 4000 }\n          readinessProbe:\n            httpGet: { path: /readyz, port: 4000 }`;
+
+      const k8sService = `apiVersion: v1\nkind: Service\nmetadata:\n  name: voxelops-api\n  namespace: ${ns}\nspec:\n  selector: { app: voxelops-api }\n  ports:\n    - port: 80\n      targetPort: 4000`;
+
+      const k8sHpa = `apiVersion: autoscaling/v2\nkind: HorizontalPodAutoscaler\nmetadata:\n  name: voxelops-api-hpa\n  namespace: ${ns}\nspec:\n  scaleTargetRef:\n    apiVersion: apps/v1\n    kind: Deployment\n    name: voxelops-api\n  minReplicas: 2\n  maxReplicas: 10\n  metrics:\n    - type: Resource\n      resource:\n        name: cpu\n        target: { type: Utilization, averageUtilization: 75 }`;
+
+      const k8sNetPol = `apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: voxelops-api-netpol\n  namespace: ${ns}\nspec:\n  podSelector:\n    matchLabels: { app: voxelops-api }\n  policyTypes: [Ingress, Egress]\n  ingress:\n    - from:\n        - namespaceSelector:\n            matchLabels: { kubernetes.io/metadata.name: ingress-nginx }`;
+
+      const k8sMongo = `apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: mongo\n  namespace: ${ns}\nspec:\n  serviceName: mongo\n  replicas: 1\n  selector:\n    matchLabels: { app: mongo }\n  template:\n    metadata:\n      labels: { app: mongo }\n    spec:\n      containers:\n        - name: mongo\n          image: mongo:7\n          ports: [{ containerPort: 27017 }]\n          volumeMounts:\n            - name: data\n              mountPath: /data/db\n  volumeClaimTemplates:\n    - metadata: { name: data }\n      spec:\n        accessModes: [ReadWriteOnce]\n        resources: { requests: { storage: 10Gi } }`;
+
+      return {
+        'index.html': indexHtml,
+        'GeneratedApp.jsx': generatedAppJsx,
+        'server.js': serverJs,
+        'app.py': appPy,
+        'Dockerfile': dockerfile,
+        'docker-compose.yml': dockerCompose,
+        'k8s/deployment.yaml': k8sDeployment,
+        'k8s/service.yaml': k8sService,
+        'k8s/hpa.yaml': k8sHpa,
+        'k8s/networkpolicy.yaml': k8sNetPol,
+        'k8s/mongo-statefulset.yaml': k8sMongo
+      };
+    }
+
+    // =========================================================================
+    // 5. DOCK RENDERERS (DAG, SIMULATOR, MANIFESTS, SCHEMA COMPILER)
+    // =========================================================================
+    function renderPipeline() {
+      const dag = document.getElementById('dag-nodes');
+      dag.innerHTML = '';
+      PIPELINE_STAGES.forEach((stage, i) => {
+        const st = state.stageStatus[stage];
+        const color = st === 'passed' ? 'border-emerald-400/60 text-emerald-200 bg-emerald-500/10' : st === 'running' ? 'border-sky-400 text-sky-200 bg-sky-500/15' : 'border-slate-800 text-slate-300 bg-slate-950/80';
+        const el = document.createElement('div');
+        el.className = `rounded-lg border px-2.5 py-2 flex items-center justify-between ${color}`;
+        el.innerHTML = `<span>${i + 1}. ${stage}</span><span class="text-[10px] uppercase">${st}</span>`;
+        dag.appendChild(el);
+      });
+
+      const rail = document.getElementById('rail-stages');
+      rail.innerHTML = PIPELINE_STAGES.map((s) => `<div class="flex justify-between text-slate-300"><span>${s}</span><span class="text-slate-400">${state.stageStatus[s]}</span></div>`).join('');
+      document.getElementById('release-history').textContent = `Releases: ${state.releases.join(' -> ')} (active)`;
+      document.getElementById('pipeline-logs').textContent = state.pipelineLogs.slice(-24).join('\n');
+    }
+
+    async function runPipelineDAG() {
+      for (const stage of PIPELINE_STAGES) {
+        state.stageStatus[stage] = 'running';
+        state.pipelineLogs.push(`[dag] running ${stage}...`);
+        renderPipeline();
+        await new Promise((r) => setTimeout(r, 240));
+        state.stageStatus[stage] = 'passed';
+        state.pipelineLogs.push(`[dag] ${stage} OK`);
+        renderPipeline();
+      }
+      const nextVer = `v1.${state.releases.length}.0`;
+      state.releases.push(nextVer);
+      state.pipelineLogs.push(`[k8s] rolled out ${nextVer} across ${state.replicas} replicas.`);
+      renderPipeline();
+      saveState();
+      updateClusterStatus();
+      toast(`Deployed ${nextVer}`);
+    }
+
+    function rollbackRelease() {
+      if (state.releases.length <= 1) return toast('Already at initial release');
+      const dropped = state.releases.pop();
+      state.pipelineLogs.push(`[rollback] reverted ${dropped} -> active ${state.releases[state.releases.length - 1]}`);
+      renderPipeline();
+      saveState();
+      updateClusterStatus();
+      toast('Rolled back release');
+    }
+
+    function renderSimulator() {
+      const manifests = buildManifests();
+      document.getElementById('sim-iframe').srcdoc = manifests['index.html'];
+      document.getElementById('replica-readout').textContent = String(state.replicas);
+      document.getElementById('replica-slider').value = String(state.replicas);
+      document.getElementById('api-output').textContent = JSON.stringify({
+        collection: 'voxelops.items',
+        replicas: state.replicas,
+        docs: state.mongoItems
+      }, null, 2);
+    }
+
+    function renderManifests() {
+      const files = buildManifests();
+      const tree = document.getElementById('manifest-tree');
+      tree.innerHTML = '';
+      Object.keys(files).forEach((name) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = name;
+        b.dataset.active = String(name === state.activeManifest);
+        b.className = 'manifest-item w-full text-left px-2 py-1 rounded border border-transparent text-slate-300 hover:bg-slate-900 truncate';
+        b.onclick = () => { state.activeManifest = name; renderManifests(); };
+        tree.appendChild(b);
+      });
+      if (!files[state.activeManifest]) state.activeManifest = 'index.html';
+      document.getElementById('manifest-filename').textContent = state.activeManifest;
+      document.getElementById('manifest-code').textContent = files[state.activeManifest];
+    }
+
+    function renderSchemaCompiler() {
+      const blocks = cloneBlocks();
+      const tbody = document.getElementById('route-table-body');
+      let missingAuth = 0, unindexed = 0;
+
+      tbody.innerHTML = blocks.map((b) => {
+        const needsAuth = b.method === 'POST' || b.method === 'DELETE';
+        if (needsAuth) missingAuth++;
+        if (!b.collection) unindexed++;
+        const audit = needsAuth ? '<span class="text-amber-300">warn: auth</span>' : '<span class="text-emerald-300">ok</span>';
+        return `<tr>
+          <td class="py-1.5 px-2.5 text-sky-300">${esc(b.method)}</td>
+          <td class="py-1.5 px-2.5 text-slate-100">${esc(b.route)}</td>
+          <td class="py-1.5 px-2.5 text-emerald-300">${esc(b.collection || 'none')}</td>
+          <td class="py-1.5 px-2.5 text-slate-400">${esc(b.shape)}</td>
+          <td class="py-1.5 px-2.5">${audit}</td>
+        </tr>`;
+      }).join('') || '<tr><td colspan="5" class="py-3 px-2.5 text-slate-400">No blocks in scene.</td></tr>';
+
+      document.getElementById('audit-summary').innerHTML = `
+        <div>• Endpoints detected: <strong>${blocks.length}</strong></div>
+        <div>• Mutating routes without auth middleware: <span class="text-amber-300">${missingAuth}</span></div>
+        <div>• Missing collection binding: <span class="text-rose-300">${unindexed}</span></div>
+        <div>• Health/Ready probes: <span class="text-emerald-300">enabled (/healthz, /readyz)</span></div>
+        <div>• HPA + NetworkPolicy: <span class="text-emerald-300">generated</span></div>
+      `;
+    }
+
+    function refreshAllDocks() {
+      renderPipeline();
+      renderSimulator();
+      renderManifests();
+      renderSchemaCompiler();
+    }
+
+    // =========================================================================
+    // 6. UI WIRING & KEYBOARD SHORTCUTS
+    // =========================================================================
+    const edList = document.getElementById('edition-list');
+    EDITIONS.forEach((ed) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.edition = ed.id;
+      b.className = 'ops-pill text-left font-mono text-xs px-2.5 py-1.5 rounded-lg border border-slate-800 text-slate-300 transition';
+      b.textContent = ed.name;
+      b.onclick = () => { state.edition = ed.id; applyEdition(); toast(`Edition: ${ed.name}`); };
+      edList.appendChild(b);
+    });
+
+    const hb = document.getElementById('hotbar-slots');
+    BLOCK_TYPES.forEach((def) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.type = def.id;
+      b.className = 'hotbar-slot shrink-0 px-2.5 h-11 rounded-lg bg-slate-950/90 border border-slate-800 font-mono text-[10px] flex items-center gap-1.5 transition';
+      b.innerHTML = `<span style="color:${def.color}">${def.key}</span><span class="text-slate-100">${def.short}</span>`;
+      b.onclick = () => {
+        state.selectedType = def.id; state.eraserMode = false;
+        document.querySelectorAll('#hotbar-slots .hotbar-slot').forEach((el) => el.classList.toggle('slot-active', el.dataset.type === def.id));
+        document.getElementById('btn-eraser').classList.remove('slot-eraser-active');
+      };
+      hb.appendChild(b);
+    });
+
+    document.querySelectorAll('.dock-tab').forEach((tab) => {
+      tab.onclick = () => {
+        state.activeDock = tab.dataset.dock;
+        document.querySelectorAll('.dock-tab').forEach((t) => { t.dataset.active = String(t.dataset.dock === state.activeDock); });
+        ['pipeline', 'simulator', 'manifests', 'schema'].forEach((id) => {
+          document.getElementById(`dock-${id}`).classList.toggle('hidden', id !== state.activeDock);
+        });
+        refreshAllDocks();
+      };
+    });
+
+    document.getElementById('btn-toggle-rail').onclick = () => document.getElementById('left-rail').classList.toggle('hidden');
+    document.getElementById('btn-toggle-dock').onclick = () => document.getElementById('devops-dock').classList.toggle('hidden');
+    document.getElementById('btn-pillars').onclick = () => { state.showPillars = !state.showPillars; document.getElementById('btn-pillars').textContent = state.showPillars ? 'ON' : 'OFF'; rebuildMeshes(); };
+    document.getElementById('btn-run-pipeline').onclick = runPipelineDAG;
+    document.getElementById('btn-dag-run').onclick = runPipelineDAG;
+    document.getElementById('btn-rollback').onclick = rollbackRelease;
+    document.getElementById('btn-dag-rollback').onclick = rollbackRelease;
+
+    const loadPreset = (name) => {
+      pushUndo(); state.blocks.clear();
+      getPreset(name).forEach((b) => state.blocks.set(keyOf(b.x, b.y, b.z), b));
+      state.selectedCoord = null; rebuildMeshes(); syncInspector(); refreshAllDocks(); toast(`Loaded ${name}`);
+    };
+    document.getElementById('btn-preset-stack').onclick = () => loadPreset('stack');
+    document.getElementById('btn-preset-edge').onclick = () => loadPreset('edge');
+    document.getElementById('btn-undo').onclick = undo;
+    document.getElementById('btn-redo').onclick = redo;
+
+    document.getElementById('btn-reroll-all').onclick = () => {
+      pushUndo();
+      state.paletteIdx = (state.paletteIdx + 1) % PALETTES.length;
+      const pal = PALETTES[state.paletteIdx];
+      state.blocks.forEach((b) => { b.shape = rand(SHAPES); b.accent = rand(pal); });
+      rebuildMeshes(); syncInspector(); refreshAllDocks(); toast('Re-rolled shapes & CSS seeds');
+    };
+
+    document.getElementById('btn-reroll-selected').onclick = () => {
+      if (!state.selectedCoord) return toast('Select a block first');
+      const b = state.blocks.get(keyOf(state.selectedCoord.x, state.selectedCoord.y, state.selectedCoord.z));
+      if (!b) return;
+      pushUndo();
+      b.shape = rand(SHAPES);
+      b.accent = rand(PALETTES[state.paletteIdx]);
+      rebuildMeshes(); syncInspector(); refreshAllDocks();
+    };
+
+    document.getElementById('btn-apply-inspector').onclick = () => {
+      if (!state.selectedCoord) return toast('Select a block first');
+      const b = state.blocks.get(keyOf(state.selectedCoord.x, state.selectedCoord.y, state.selectedCoord.z));
+      if (!b) return;
+      pushUndo();
+      b.label = document.getElementById('inp-label').value.trim() || b.label;
+      b.subtext = document.getElementById('inp-subtext').value.trim();
+      b.shape = document.getElementById('inp-shape').value;
+      b.method = document.getElementById('inp-method').value;
+      b.route = document.getElementById('inp-route').value.trim() || '/api/items';
+      b.replicas = Number(document.getElementById('inp-replicas').value) || 1;
+      b.collection = document.getElementById('inp-collection').value.trim() || 'items';
+      b.docJson = document.getElementById('inp-docjson').value.trim() || '{}';
+      rebuildMeshes(); refreshAllDocks(); toast('Updated block spec');
+    };
+
+    document.getElementById('btn-eraser').onclick = () => {
+      state.eraserMode = !state.eraserMode;
+      document.getElementById('btn-eraser').classList.toggle('slot-eraser-active', state.eraserMode);
+      document.querySelectorAll('#hotbar-slots .hotbar-slot').forEach((el) => el.classList.remove('slot-active'));
+    };
+
+    // Simulator controls
+    document.getElementById('replica-slider').oninput = (e) => { state.replicas = Number(e.target.value); renderSimulator(); saveState(); };
+    document.querySelectorAll('.vp-btn').forEach((btn) => {
+      btn.onclick = () => { document.getElementById('sim-frame-box').style.maxWidth = btn.dataset.vp; };
+    });
+    document.getElementById('api-get').onclick = () => {
+      document.getElementById('latency-readout').textContent = `${Math.floor(8 + Math.random() * 14)}ms · 200`;
+      renderSimulator();
+    };
+    document.getElementById('api-post').onclick = () => {
+      const id = `doc_${Math.floor(100 + Math.random() * 899)}`;
+      state.mongoItems.push({ _id: id, route: '/api/items', title: 'New Voxel Doc', status: 'inserted' });
+      document.getElementById('latency-readout').textContent = `${Math.floor(14 + Math.random() * 18)}ms · 201`;
+      renderSimulator();
+    };
+    document.getElementById('api-delete').onclick = () => {
+      state.mongoItems.pop();
+      document.getElementById('latency-readout').textContent = '11ms · 200';
+      renderSimulator();
+    };
+
+    // Manifest copy / download
+    const copyText = (text, label) => {
+      const ta = document.createElement('textarea'); ta.value = text;
+      document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
+      toast(`Copied ${label}`);
+    };
+    document.getElementById('btn-copy-manifest').onclick = () => copyText(buildManifests()[state.activeManifest], state.activeManifest);
+    document.getElementById('btn-download-manifest').onclick = () => {
+      const files = buildManifests();
+      const name = state.activeManifest;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([files[name]], { type: 'text/plain;charset=utf-8' }));
+      a.download = name.split('/').pop();
+      a.click(); toast(`Downloaded ${name}`);
+    };
+    ['env-mongo', 'env-ns', 'env-tag'].forEach((id) => document.getElementById(id).addEventListener('input', refreshAllDocks));
+
+    window.addEventListener('keydown', (e) => {
+      const tag = document.activeElement && document.activeElement.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const k = e.key.toLowerCase();
+      if (k >= '1' && k <= '8') { state.selectedType = BLOCK_TYPES[+k - 1].id; state.eraserMode = false; }
+      else if (k === 'x') state.eraserMode = !state.eraserMode;
+      else if ((e.metaKey || e.ctrlKey) && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+      else if ((e.metaKey || e.ctrlKey) && k === 'y') { e.preventDefault(); redo(); }
+    });
+
+    window.addEventListener('resize', () => {
+      if (!webglReady) return;
+      const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight;
+      camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h, false);
+    });
+
+    // Init
+    if (!loadState()) getPreset('stack').forEach((b) => state.blocks.set(keyOf(b.x, b.y, b.z), b));
+    applyEdition();
+    syncInspector();
+
+    (function loop(now) {
+      requestAnimationFrame(loop);
+      stepParticles();
+      if (webglReady) {
+        controls.update();
+        if (ghostMesh.visible) ghostMesh.material.opacity = 0.22 + Math.sin(now * 0.006) * 0.08;
+        renderer.render(scene, camera);
+      }
+    })(0);
+  </script>
+</body>
+</html>
